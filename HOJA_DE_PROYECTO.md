@@ -36,5 +36,25 @@ App para abrir el zip de Ableton Live 12 que genera el conversor SP-404MK2 → L
 - Audio probado solo en Chromium sin pantalla (render sin conexión); no probado en Electron, Mac, Windows ni Android.
 - Android: sin compilar todavía.
 
+## Plan para la siguiente versión (v2) — pedido del usuario, 2-dic-2026
+**Se hace DESPUÉS de que el usuario pruebe la v1.0.0** (abrir zip → editar → guardar → abrir en Live).
+Objetivo: conectar la SP-404MK2 por USB para (a) control MIDI desde la SP, (b) abrir directamente sus proyectos sin pasar por SD ni por el conversor y (c) administrar sus archivos. **Prioridad: Android**, porque el usuario cree que no existe ninguna app de Android que se conecte a la Roland para ver sus proyectos y gestionar sus archivos. Después Mac y Windows.
+
+Ya tenemos (documentos del proyecto):
+- `SP404MK2_conexion_USB_SparkyMK2.md`: protocolo USB de ficheros (CDC-ACM 0582:02E7, 921600 8N1; memoria interna `/SP404REMOTE//` y tarjeta), ya implementado en TonoPad v15 y en el APK (`window.SHUsb`, puerto serie USB en Android; Web Serial en escritorio; WebUSB en Chrome Android). Sin probar con la SP real.
+- `SampledHeadApp_SP404MK2_MIDI_medido.md`: MIDI medido (pads con Note On/Off, notas 12–91 canal 1 = bancos A–E, canal 2 = F–J; perillas CC 16–18, CC 80–82).
+- `SP404MK2_formato_proyecto.md` y `SP404MK2_decodificador.py`: lectura de proyectos y patrones; el conversor a Live.
+
+Ideas para v2 (sin decidir):
+1. **Control MIDI desde la SP**: los 16 pads tocan los pads del banco activo en la app (Web MIDI; en el APK hará falta puente nativo); perillas CC 16–18 a parámetros; Note Off = GATE. Posible grabación de notas en el patrón abierto.
+2. **Abrir proyectos por USB**: leer del `/SP404REMOTE//` los proyectos (patrones, ajustes de pad) y las muestras, y pasarlos al mismo modelo que hoy sale del zip de Live (decodificador SP → modelo en JS, sin Python).
+3. **Administrar archivos**: lista de proyectos y muestras, bajar/subir, renombrar. Siempre con confirmación antes de escribir o borrar, y sin tocar bancos protegidos (mismas reglas que TonoPad).
+4. Guardar de vuelta en la SP solo si se comprueba que es seguro; si no, exportar a zip de Live.
+
+A comprobar con la máquina antes de prometer nada:
+- Si la SP deja usar a la vez el puerto de ficheros (serie) y el MIDI por el mismo cable USB, y cómo lo ve Android (permisos USB, un solo cliente a la vez).
+- Si el formato de proyecto leído por USB coincide con el de la tarjeta SD (el decodificador se hizo con archivos de la SD).
+- Rendimiento y estabilidad en el móvil del usuario; firmware de su SP: 5.50.
+
 ## Historial de versiones
 - **1.0.0** — Primera versión: abrir zip, ver bancos/pads/patrones, piano roll (dibujar/mover/alargar/borrar, velocidad), modos de pad, tempo/compás/compases/rejilla/cuantizar/swing, reproducir, exportar WAV, guardar zip Ableton, informe de error, Electron.
