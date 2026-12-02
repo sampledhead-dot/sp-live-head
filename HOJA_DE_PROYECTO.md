@@ -49,7 +49,10 @@ Ideas para v2 (sin decidir):
 1. **Control MIDI desde la SP**: los 16 pads tocan los pads del banco activo en la app (Web MIDI; en el APK hará falta puente nativo); perillas CC 16–18 a parámetros; Note Off = GATE. Posible grabación de notas en el patrón abierto.
 2. **Abrir proyectos por USB**: leer del `/SP404REMOTE//` los proyectos (patrones, ajustes de pad) y las muestras, y pasarlos al mismo modelo que hoy sale del zip de Live (decodificador SP → modelo en JS, sin Python).
 3. **Administrar archivos**: lista de proyectos y muestras, bajar/subir, renombrar. Siempre con confirmación antes de escribir o borrar, y sin tocar bancos protegidos (mismas reglas que TonoPad).
-4. Guardar de vuelta en la SP solo si se comprueba que es seguro; si no, exportar a zip de Live.
+4. **Edición de los archivos de audio (muestras)**, como hacen la app oficial de Roland y la no oficial que ya estudiamos: lo mismo que se puede hacer en la propia SP-404MK2 (recortar inicio/fin, punto de bucle, modo del pad, etc.), pero más cómodo con el ratón o con el dedo en la pantalla del móvil. Sin funciones que la Roland no tenga. Detalle por decidir cuando toque (consultar los documentos y los repos de las dos apps).
+5. Guardar de vuelta en la SP solo si se comprueba que es seguro; si no, exportar a zip de Live.
+
+**Prioridad si hay conflicto:** si el control MIDI y la gestión de proyectos/archivos NO son compatibles a la vez por el mismo cable USB, **manda la gestión de proyectos y archivos** (incluida la edición de audio); el control MIDI pasa a segundo plano (por ejemplo, un modo aparte o solo en otra conexión).
 
 A comprobar con la máquina antes de prometer nada:
 - Si la SP deja usar a la vez el puerto de ficheros (serie) y el MIDI por el mismo cable USB, y cómo lo ve Android (permisos USB, un solo cliente a la vez).
