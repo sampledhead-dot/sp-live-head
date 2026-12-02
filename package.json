@@ -1,0 +1,32 @@
+{
+  "name": "sp-live-head",
+  "productName": "SP Live Head",
+  "version": "1.0.0",
+  "description": "Secuenciador sencillo al estilo SP-404MK2 para abrir, editar y guardar proyectos de Ableton Live 12 (Sampled Head).",
+  "main": "main.js",
+  "author": "Sampled Head",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "standalone": "node tools/build-standalone.js",
+    "test": "python3 tests/roundtrip.py && python3 tests/audio_ui.py",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac-intel": "electron-builder --mac zip --x64 -c.electronVersion=43.8.13 -c.mac.minimumSystemVersion=12.0",
+    "dist:mac-arm": "electron-builder --mac zip --arm64 -c.electronVersion=43.8.13 -c.mac.minimumSystemVersion=12.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.sampledhead.splivehead",
+    "productName": "SP Live Head",
+    "files": ["main.js", "www/**/*", "assets/icon.png", "package.json"],
+    "directories": { "output": "dist" },
+    "artifactName": "SP-Live-Head-${version}-${os}-${arch}.${ext}",
+    "win": { "icon": "assets/icon.png", "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "icon": "assets/icon.png", "category": "public.app-category.music", "identity": null, "target": [{ "target": "zip" }] }
+  }
+}
