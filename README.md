@@ -1,6 +1,6 @@
 # SP Live Head
 
-Secuenciador sencillo al estilo **Roland SP-404MK2** para abrir un proyecto de Ableton Live 12 (zip generado desde la SP-404MK2), editarlo y volver a guardarlo en formato Ableton.
+Secuenciador sencillo al estilo **Roland SP-404MK2**: abre un proyecto de la SP-404MK2 (carpeta o zip), lo edita, lo guarda en la app, exporta escenas a WAV/MP3 y exporta a Ableton Live 12.
 
 - 10 bancos de pads (A–J) × 16 pads · 10 bancos de patrones × 16 huecos.
 - Pistas tipo Drum Rack (un banco) o cromáticas (un pad tocado como Simpler).

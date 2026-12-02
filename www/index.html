@@ -11,9 +11,12 @@
   <header class="top">
     <div class="brand"><span class="logo">SH</span><b>SP Live Head</b><small id="ver"></small></div>
     <div class="file-actions">
-      <button id="btn-open" class="primary">Abrir zip…</button>
-      <button id="btn-save" disabled>Guardar zip (Ableton)</button>
-      <button id="btn-wav" disabled>Exportar WAV</button>
+      <button id="btn-open" class="primary">Abrir proyecto…</button>
+      <button id="btn-folder">Abrir carpeta…</button>
+      <button id="btn-lib">Mis proyectos</button>
+      <button id="btn-save" disabled>Guardar</button>
+      <button id="btn-wav" disabled>Exportar audio…</button>
+      <button id="btn-live" disabled>Exportar a Ableton Live 12</button>
       <span id="proj-name" class="proj"></span>
     </div>
     <div class="top-right">
@@ -26,10 +29,12 @@
 
   <section id="welcome" class="welcome">
     <div class="drop">
-      <h1>Abre un proyecto de Ableton Live</h1>
-      <p>Arrastra aquí el <b>.zip</b> del proyecto (el que genera el conversor SP-404MK2 → Live) o pulsa el botón.<br>
-      Podrás editar notas, disparo de los pads, tempo, cuantización y swing, y guardarlo de nuevo en formato Ableton.</p>
+      <h1>Abre un proyecto de la SP-404MK2</h1>
+      <p>Elige la <b>carpeta del proyecto</b> (la que contiene <code>PADCONF.BIN</code>, <code>PTN</code> y <code>SMPL</code>) o su <b>.zip</b>, o arrástralo aquí.
+      También abre los zip de proyectos de Ableton Live ya convertidos.<br>
+      Podrás editar notas, disparo de los pads (ONE SHOT, GATE, LOOP), tempo, cuantización y swing, y guardarlo en formato Ableton Live 12.</p>
       <button id="btn-open2" class="primary big">Abrir proyecto (.zip)</button>
+      <button id="btn-folder2" class="big">Abrir carpeta</button>
     </div>
   </section>
 
@@ -89,13 +94,20 @@
     <span id="status" class="status">Listo.</span>
   </footer>
   <div id="toasts"></div>
+  <div id="modal" class="modal" hidden><div class="modal-box"><h2 id="modal-title"></h2><div id="modal-body"></div><div id="modal-foot" class="modal-foot"></div></div></div>
 </div>
 <input id="file" type="file" accept=".zip,application/zip" hidden>
+<input id="folder" type="file" webkitdirectory directory multiple hidden>
 
 <script src="vendor/jszip.min.js"></script>
 <script src="js/core.js"></script>
+<script src="vendor/lame.min.js"></script>
+<script src="js/template.js"></script>
 <script src="js/als.js"></script>
+<script src="js/sp404.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/library.js"></script>
+<script src="js/export.js"></script>
 <script src="js/edit.js"></script>
 <script src="js/roll.js"></script>
 <script src="js/ui.js"></script>

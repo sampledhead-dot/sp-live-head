@@ -35,7 +35,7 @@
   }
   function fmt(x) { var s = x.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''); return s === '' || s === '-0' ? '0' : s; }
   function boolStr(b) { return b ? 'true' : 'false'; }
-  A.kids = kids; A.sub = sub; A.val = val;
+  A.kids = kids; A.sub = sub; A.val = val; A.setVal = setVal; A.fmt = fmt; A.gunzip = gunzip; A.gzip = gzip;
 
   // ---------- gzip ----------
   async function gunzip(u8) {
@@ -347,6 +347,7 @@
     var t = e.tagName;
     return e.hasAttribute('Id') && (t === 'Pointee' || /ModulationTarget$/.test(t) || /AutomationTarget$/.test(t) || t.indexOf('ControllerTargets') === 0);
   }
+  A.isPtr = isPtr;
   function renumberPointees(P, root) {
     var n = P.nextPointee, map = {};
     var els = [root].concat(Array.prototype.slice.call(root.getElementsByTagName('*')));

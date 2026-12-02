@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var SH = window.SH = {
-    version: '1.0.0',
+    version: '1.1.0',
     app: 'SP Live Head',
     opts: {},          // opciones elegidas (se vuelcan en el informe)
     file: null,        // {name,size,type} del archivo abierto (nunca su contenido)

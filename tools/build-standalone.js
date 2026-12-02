@@ -10,6 +10,6 @@ html = html.replace(/<script src="([^"]+)"><\/script>/g, (m, src) => {
 });
 const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
-const file = path.join(out, 'sp-live-head-v' + pkg.version.split('.')[0] + '-standalone.html');
+const file = path.join(out, 'sp-live-head-v' + pkg.version + '-standalone.html');
 fs.writeFileSync(file, html);
 console.log('Escrito', file, (html.length / 1024).toFixed(0) + ' KB');

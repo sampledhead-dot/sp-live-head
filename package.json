@@ -1,7 +1,7 @@
 {
   "name": "sp-live-head",
   "productName": "SP Live Head",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Secuenciador sencillo al estilo SP-404MK2 para abrir, editar y guardar proyectos de Ableton Live 12 (Sampled Head).",
   "main": "main.js",
   "author": "Sampled Head",
