@@ -42,7 +42,7 @@ App para **abrir un proyecto de la SP-404MK2** (carpeta `PROJECT_xxx` con `PADCO
 - MP3 y WAV de escenas: renderizado sin efectos (los efectos de la SP no existen en la app).
 
 ## Plan para la siguiente versión (v2) — pedido del usuario, 2-dic-2026
-**Se hace DESPUÉS de que el usuario pruebe la v1.0.0** (abrir zip → editar → guardar → abrir en Live).
+**Se hace DESPUÉS de que el usuario pruebe la v1.1.0** (abrir carpeta o zip de la SP → editar → guardar en la app / exportar audio → exportar y abrir en Live).
 Objetivo: conectar la SP-404MK2 por USB para (a) control MIDI desde la SP, (b) abrir directamente sus proyectos sin pasar por SD ni por el conversor y (c) administrar sus archivos. **Prioridad: Android**, porque el usuario cree que no existe ninguna app de Android que se conecte a la Roland para ver sus proyectos y gestionar sus archivos. Después Mac y Windows.
 
 Ya tenemos (documentos del proyecto):
