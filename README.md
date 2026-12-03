@@ -7,6 +7,7 @@ Secuenciador sencillo al estilo **Roland SP-404MK2**: abre un proyecto de la SP-
 - Edición: dibujar, mover, alargar y borrar notas; velocidad; ONE SHOT / GATE / LOOP y REVERSE por pad; tempo, compás, compases, rejilla, cuantizar y swing; reproducir; exportar WAV.
 
 ## Usar
+- **En línea (GitHub Pages):** https://sampledhead-dot.github.io/sp-live-head/ (abre `www/index.html`).
 - **Navegador:** abrir `www/index.html` (o el archivo `sp-live-head-v1-standalone.html`).
 - **Escritorio:** `npm install && npm start` (Electron).
 - **Compilar:** `npm run dist:win` · `npm run dist:mac-intel` (Mac con macOS 12) · `npm run dist:mac-arm`. También por GitHub Actions (`.github/workflows/build.yml`).
