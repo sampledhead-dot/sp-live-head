@@ -85,20 +85,42 @@
     var n = Math.floor(d.length / 8);
     if (n < 3) throw new Error('patrón demasiado corto');
     var foot = d.subarray(d.length - 8), bars = foot[0] || 1, tsCode = foot[4];
-    var t = 0, notes = [], other = 0, endAt = n - 2;
+    var t = 0, notes = [], other = 0, endAt = n - 2, events = [];
     for (var i = 0; i < n - 1; i++) { if (d[i * 8 + 1] === 0x8C) { endAt = i; break; } }
     for (var j = 0; j < endAt; j++) {
       var r = d.subarray(j * 8, j * 8 + 8), t0 = t;
       t += r[0];
       var b1 = r[1];
-      if (b1 >= 0x2F && b1 <= 0x7E) notes.push({ t: t0, pad: (b1 - 0x2F) + 80 * (r[2] & 0x0F), dur: r[6] | (r[7] << 8), vel: r[4], b2: r[2], b3: r[3] });
+      if (b1 >= 0x2F && b1 <= 0x7E) notes.push({ t: t0, pad: (b1 - 0x2F) + 80 * (r[2] & 0x0F), dur: r[6] | (r[7] << 8), vel: r[4], b2: r[2], b3: r[3], b5: r[5] });
       else if (b1 === 0x8D) other++;
+      // se guardan como eventos las notas, los Roll (0x8D) y las marcas 0x80 que llevan algo más que la espera (b7 = FF: ¿marca de grabación?)
+      // todos los registros como eventos (las esperas 0x80 «vacías» se marcan: al reescribir un patrón editado se pueden quitar)
+      events.push({ t: t0, b: Array.prototype.slice.call(r), wait: b1 === 0x80 && !(r[2] || r[3] || r[4] || r[5] || r[6] || r[7]) });
     }
     // compás: por los ticks (480 por negra) si cuadran con los compases del pie; si no, por la tabla de SparkyMK2
     var num = t / (bars * 480);
     if (!(Math.abs(num - Math.round(num)) < 1e-9 && num >= 1 && num <= 7)) num = ({ 0: 4, 1: 3, 2: 2, 3: 3, 4: 5, 5: 6, 6: 7 })[tsCode] || 4;
     num = Math.round(num);
-    return { bars: bars, tsNum: num, ticks: t || bars * num * 480, notes: notes, other: other };
+    return { bars: bars, tsNum: num, tsCode: tsCode, ticks: t || bars * num * 480, notes: notes, other: other, events: events };
+  };
+
+  /* Escribe un PTN (inverso exacto de readPtn; comprobado byte a byte con los patrones del usuario).
+     events = [{ t: tick, b: [8 bytes] }] (notas 0x2F+pad y Roll 0x8D; b[0] se calcula). Cada registro lleva en b0 los ticks
+     hasta el siguiente; si pasan de 255 se añaden registros de espera 0x80. Al final: 00 8C y el pie. */
+  Q.TS_CODE = { 4: 0, 3: 1, 2: 2, 5: 4, 6: 5, 7: 6 };
+  Q.writePtn = function (events, ticks, bars, tsCode) {
+    var ev = events.slice().sort(function (a, b) { return a.t - b.t; }), out = [], cur = 0;
+    function wait(n) { while (n > 0) { var k = Math.min(255, n); out.push([k, 0x80, 0, 0, 0, 0, 0, 0]); n -= k; } }
+    if (ev.length && ev[0].t > 0) wait(ev[0].t);
+    for (var i = 0; i < ev.length; i++) {
+      var e = ev[i], next = i + 1 < ev.length ? ev[i + 1].t : ticks, gap = Math.max(0, next - e.t), r = e.b.slice(0, 8);
+      r[0] = Math.min(255, gap); out.push(r); wait(gap - r[0]);
+    }
+    if (!ev.length) wait(ticks);
+    out.push([0, 0x8C, 0, 0, 0, 0, 0, 0]);
+    out.push([bars & 255, 0, 0, 0, tsCode & 255, 0x80, bars & 255, 1]);
+    var u = new Uint8Array(out.length * 8); out.forEach(function (r, i) { u.set(r, i * 8); });
+    return u;
   };
 
   /* Decodifica un origen (zip, carpeta o SP por USB) → modelo de la app.
@@ -150,7 +172,7 @@
       if (!(k >= 1 && k <= 160)) continue;
       try {
         var pt = Q.readPtn(await src.files[ptns[j]].read());
-        raw.push({ id: padname(k - 1), bpm: tempos[Math.floor((k - 1) / 16)], pt: pt });
+        raw.push({ id: padname(k - 1), bpm: tempos[Math.floor((k - 1) / 16)], pt: pt, file: 'PTN/PTN' + String(k).padStart(5, '0') + '.BIN' });
         pt.notes.forEach(function (e) { if (e.b3 && P.padById[padname(e.pad)]) (chromVals[e.pad] = chromVals[e.pad] || {})[e.b3] = 1; });
         if (pt.other) P.warnings.push('Patrón ' + padname(k - 1) + ': ' + pt.other + ' evento(s) de Roll Set no se han convertido.');
       } catch (e) { P.warnings.push('Patrón ' + ptns[j] + ' no leído: ' + e.message); }
@@ -161,20 +183,69 @@
       r.pt.notes.forEach(function (e) {
         var pad = P.padById[padname(e.pad)];
         if (!pad) { return; }
-        var t = (e.t % r.pt.ticks) / 480, d = Math.max(e.dur, 1) / 480, v = Math.max(1, Math.min(127, e.vel));
-        if (pad.chromatic) (pat.clips[pad.id] = pat.clips[pad.id] || []).push({ t: t, d: d, v: v, k: 60 + (e.b3 ? e.b3 - (133 + Q.CERO - 1) : 0) });
-        else (pat.clips[pad.bank] = pat.clips[pad.bank] || []).push({ t: t, d: d, v: v, k: M.padNote(pad.index) });
+        var t = (e.t % r.pt.ticks) / 480, d = Math.max(e.dur, 1) / 480, v = Math.max(1, Math.min(127, e.vel)), n;
+        if (pad.chromatic) (pat.clips[pad.id] = pat.clips[pad.id] || []).push(n = { t: t, d: d, v: v, k: 60 + (e.b3 ? e.b3 - (133 + Q.CERO - 1) : 0) });
+        else { (pat.clips[pad.bank] = pat.clips[pad.bank] || []).push(n = { t: t, d: d, v: v, k: M.padNote(pad.index) }); if (e.b3) n.b3 = e.b3; }
+        if (e.b2 & 0xF0) n.x = e.b2 & 0xF0;          // bits de la SP sin descifrar: se conservan al volver a escribir
       });
       Object.keys(pat.clips).forEach(function (key) { pat.clips[key] = cleanNotes(pat.clips[key], pat.beats); });
+      // para guardar en la SP: archivo, Roll y marcas (eventos que no son notas) y la firma para saber si se ha editado
+      pat.sp = { file: r.file, ticks: r.pt.ticks, tsCode: r.pt.tsCode, tsNum: r.pt.tsNum,
+        extra: r.pt.events.filter(function (ev) { return !ev.wait && !(ev.b[1] >= 0x2F && ev.b[1] <= 0x7E); }), sig: null };
       P.patterns.push(pat);
     });
     var lost = 0; raw.forEach(function (r) { r.pt.notes.forEach(function (e) { if (!P.padById[padname(e.pad)]) lost++; }); });
     if (lost) P.warnings.push(lost + ' nota(s) de pads sin muestra no se han cargado.');
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    P.patterns.forEach(function (pt) { if (pt.sp) pt.sp.sig = Q.patSig(pt); });
+    P.spPatIds = P.patterns.map(function (pt) { return pt.id; });
     if (!P.patterns.length) { M.newPattern(P, 'A01', { bpm: tempos[0], tsNum: 4, tsDen: 4 }); P.warnings.push('El proyecto no tiene patrones: se ha creado A01 vacío.'); }
     M.tracks(P);
     P.spInfo = { name: pc.name, tempos: tempos, version: pc.version };
     return P;
+  };
+
+  /* Firma de un patrón: si cambia, el patrón se ha editado en la app y hay que volver a escribirlo */
+  Q.patSig = function (pat) {
+    var c = {};
+    Object.keys(pat.clips).sort().forEach(function (k) {
+      var l = pat.clips[k]; if (!l || !l.length) return;
+      c[k] = l.map(function (n) { return [Math.round(n.t * 480), Math.round(n.d * 480), n.v, n.k, n.b3 || 0, n.x || 0]; })
+        .sort(function (a, b) { return a[0] - b[0] || a[3] - b[3]; });
+    });
+    return JSON.stringify({ c: c, b: Math.round(pat.beats * 480), n: pat.tsNum });
+  };
+  Q.patEdited = function (pat) { return !pat.sp || pat.sp.sig !== Q.patSig(pat); };
+  Q.patIndex = function (id) { return M.BANKS.indexOf(id[0]) * 16 + Number(id.slice(1)) - 1; };
+  Q.patFile = function (id) { return 'PTN/PTN' + String(Q.patIndex(id) + 1).padStart(5, '0') + '.BIN'; };
+  /* Patrón de la app → PTN de la SP. Notas de pads sin muestra no se escriben. Los Roll y marcas del original se conservan
+     si la longitud no ha cambiado. Devuelve { bytes, notes, skipped, lostExtra } */
+  Q.patternToPtn = function (P, pat) {
+    var ticks = Math.max(1, Math.round(pat.beats * 480)), tsNum = pat.tsNum || 4;
+    var bars = Math.max(1, Math.round(ticks / (480 * tsNum)));
+    var tsCode = pat.sp && pat.sp.tsNum === tsNum ? pat.sp.tsCode : (Q.TS_CODE[tsNum] != null ? Q.TS_CODE[tsNum] : 0);
+    var ev = [], skipped = 0, count = 0;
+    Object.keys(pat.clips).forEach(function (key) {
+      var T = M.trackByIdx(P, key);
+      (pat.clips[key] || []).forEach(function (n) {
+        var pad, b3 = 0;
+        if (P.padById[key]) { pad = P.padById[key]; b3 = Math.max(1, Math.min(255, 137 + (n.k - 60))); }      // pista cromática
+        else { var i = M.padIndexFromNote(n.k); pad = i >= 0 ? P.padById[M.padLabel(key, i)] : null; b3 = n.b3 || 0; }
+        if (!pad || (T && T.kind === 'chrom' && !P.padById[key])) { skipped++; return; }
+        var idx = Q.patIndex(pad.id), t = Math.round(n.t * 480) % ticks;
+        var dur = Math.max(1, Math.min(65535, Math.round(n.d * 480)));
+        ev.push({ t: t, b: [0, 0x2F + (idx % 80), (idx >= 80 ? 1 : 0) | (n.x || 0), b3, Math.max(1, Math.min(127, Math.round(n.v || 100))), 0x40, dur & 255, dur >> 8] });
+        count++;
+      });
+    });
+    var lostExtra = 0;
+    if (pat.sp && pat.sp.extra && pat.sp.extra.length) {
+      if (pat.sp.ticks === ticks) pat.sp.extra.forEach(function (x) { ev.push({ t: x.t, b: x.b.slice() }); });
+      else lostExtra = pat.sp.extra.length;
+    }
+    // la SP escribe las notas que empiezan a la vez por orden de pad; aquí también, para que sea estable
+    ev.sort(function (a, b) { return a.t - b.t; });
+    return { bytes: Q.writePtn(ev, ticks, bars, tsCode), notes: count, skipped: skipped, lostExtra: lostExtra };
   };
 
   // notas iguales y solapadas en la misma tecla (la SP las permite; Live no)

@@ -132,6 +132,44 @@
       return { words: words, names: names };
     });
   };
+  /* Proyecto actual de la SP (como la app de Roland): 9A proj 00 → 1A status; luego el sondeo enseña el proyecto nuevo */
+  D.selectProject = function (p0) {
+    var self = this;
+    return this.op(async function () {
+      var r = await self.ctrl([0x9A, p0, 0x00], function (p) { return p[0] === 0x1A; }, 10000, 'cambiar de proyecto');
+      if (r.length === 2 && r[1] !== 0) throw new Error('La SP no ha cambiado de proyecto (código ' + r[1] + ')');
+      for (var i = 0; i < 40; i++) { var st = await self.status(); if (st.project === p0) return st; await new Promise(function (ok) { setTimeout(ok, 150); }); }
+      throw new Error('La SP no ha cambiado al proyecto ' + (p0 + 1));
+    });
+  };
+  /* Escribir un proyecto entero en el proyecto ACTUAL (la «Import to MKII» de la app de Roland, como SparkyMK2 restore_project):
+     FB → 92 64 (BORRA el proyecto actual) → escribir los archivos → B1 proj (recargar, 31 y luego 2C) → FC.
+     files = [[ruta relativa a PROJECT_NN, Uint8Array]] en orden: PADCONF, PICTURE, PTN (.CHN primero), SMPL. */
+  D.restoreProject = async function (p0, files, prog) {
+    var self = this, base = S4.projPath(p0 + 1), err = null, wrote = 0;
+    var st = await this.op(function () { return self.status(); });
+    if (st.project !== p0) throw new Error('El proyecto ' + (p0 + 1) + ' no es el actual de la SP');
+    await this.op(function () { return self.fire([0xFB, 0x00, 0x00]); });
+    try {
+      var r = await this.op(function () { return self.ctrl([0x92, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00], function (p) { return p[0] === 0x12; }, 15000, 'preparar'); });
+      if (r[1]) throw new Error('La SP no deja escribir el proyecto (código ' + r[1] + ')');
+      for (var i = 0; i < files.length; i++) {
+        if (prog) prog(i, files.length, files[i][0]);
+        await this.writeFile(join(base, files[i][0]), files[i][1]);
+        wrote++;
+      }
+      await this.op(async function () {
+        var got2C = self.wait(function (m) { return m.ch === 5 && m.p[0] === 0x2C; }, 20000, 'recargar el proyecto');
+        got2C.catch(function () { });
+        var r2 = await self.ctrl([0xB1, p0, 0x00], function (p) { return p[0] === 0x31; }, 15000, 'recargar');
+        if (r2[1]) throw new Error('La SP no ha recargado el proyecto (código ' + r2[1] + ')');
+        await got2C;
+      });
+    } catch (e) { err = e; }
+    await this.op(function () { return self.fire([0xFC, 0x00, 0x00]); }).catch(function () { });
+    if (err) { err.wrote = wrote; throw err; }
+    return wrote;
+  };
   function bracket(self, fn) { return self.op(async function () { await self.fire([0xFB, 0x00, 0x00]); try { return await fn(); } finally { await self.fire([0xFC, 0x00, 0x00]).catch(function () { }); } }); }
   D.deletePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x91].concat(u16(pad), [0x00, 0x00]), 0x11, 'borrar pad'); }); };
   D.truncatePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x98].concat(u16(pad)), 0x18, 'recortar'); }); };

@@ -227,3 +227,11 @@ button.link { background: none; border: 0; padding: 2px 3px; color: var(--accent
 .pad.hit .pname, .pad.hit .pn { color: #fff; }
 .devfollow { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; min-height: 4.5em; max-height: 10em; overflow: auto; margin: 0; }
+#dev-badge.live { color: #fff; background: var(--accent); border-color: var(--accent); }
+.devbackups h4 { margin: 12px 0 4px; font-size: 13px; color: var(--dim); }
+@media (max-width: 600px) {
+  .projitem { flex-wrap: wrap; }
+  .projitem .meta { flex: 1 1 100%; min-width: 0; }
+  .projitem button { flex: 1 1 auto; min-height: 40px; }
+  .devfollow label { font-size: 13px; }
+}

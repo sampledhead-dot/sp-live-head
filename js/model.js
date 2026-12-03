@@ -115,6 +115,17 @@
   };
 
   // Mover o intercambiar dos pads (como «arrastrar un pad a otro» en la SP): también se mueven sus notas.
+  /* Duplicar un pad en otro (vacío o no): copia la muestra y los ajustes; las notas no se copian */
+  M.duplicatePad = function (P, fromId, toId) {
+    var a = P.padById[fromId]; if (!a || fromId === toId) return null;
+    if (P.padById[toId]) M.removePad(P, toId);
+    var b = M.newPad(P, toId);
+    PADKEYS.forEach(function (k) { if (k !== 'id' && k !== 'wav' && k !== 'chromatic' && a[k] !== undefined) b[k] = a[k]; });
+    b.data = a.data ? a.data.slice() : null; b.spRaw = a.spRaw ? a.spRaw.slice() : null;
+    b.wav = toId + '_' + M.cleanName(b.name || toId) + '.wav';
+    M.tracks(P);
+    return b;
+  };
   M.movePad = function (P, fromId, toId, exchange) {
     var a = P.padById[fromId], b = P.padById[toId];
     if (!a || fromId === toId) return;

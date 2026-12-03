@@ -32,6 +32,13 @@
     this.selBank = bank; this.selPad = pad; this.hitAt = Date.now();
     if (push !== false) { var a = new Uint8Array(147); a[0] = 0x7D; a[1] = this.project; this.out(5, a); }
   };
+  Sim.prototype.reloadProject = function () {
+    var f = this.fs['/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/PADCONF.BIN'];
+    for (var i = 0; i < 160; i++) { this.pads[i].fill(0, 3, 199); }
+    for (var w = 0; w < 28; w++) this.settings[w] = 0;
+    for (var bk = 0; bk < 10; bk++) this.settings[12 + bk] = (9000 << 1);
+    if (f && f.length >= 0x6C00) this.loadPadconf(f);
+  };
   Sim.prototype.loadPadconf = function (u8) {
     var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     for (var w = 0; w < 28; w++) this.settings[w] = dv.getUint32(0x10 + w * 4, false);
@@ -80,14 +87,31 @@
       if (c === 0x01) {
         var tg = p[3] | p[4] << 8, v = (p[5] | p[6] << 8 | p[7] << 16 | p[8] << 24); this.params[p[1].toString(16) + '@' + tg] = v;
         if (tg < 160 && p[1] >= 0x66 && p[1] <= 0x8C) { var at = 3 + (p[1] - 0x66) * 4; this.pads[tg].set(le32(v), at); }
+        if (tg === 0xFFFF && p[1] >= 0x21 && p[1] <= 0x2A) { var bk2 = p[1] - 0x21; this.settings[12 + bk2] = ((v & 0xFFFF) << 1) | (this.settings[12 + bk2] & 1); }
         return this.out(5, p);
       }
       if (c === 0x02) { var pp2 = p[1] | p[2] << 8; this.pads[pp2].fill(0, 175, 199); for (var q = 3; q < p.length && q < 26; q++) this.pads[pp2][175 + q - 3] = p[q]; return this.out(5, p); }
-      if (c === 0x91) { var dp = p[1] | p[2] << 8; if (p[3] === 0) { this.pads[dp].fill(0, 3, 199); } this.out(5, [0x11, 0], true); return; }
+      if (c === 0x91) { var dp = p[1] | p[2] << 8; if (p[3] === 0) { this.pads[dp].fill(0, 3, 199); delete this.fs['/SP404REMOTE///' + root.TP.sp404.smpPath(this.project + 1, dp)]; } this.out(5, [0x11, 0], true); return; }
       if (c === 0x98) return this.out(5, [0x18, 0], true);
       if (c === 0xA3) return this.out(5, [0x23, 0], true);
-      if (c === 0x95) { var src = p[1] | p[2] << 8, dst = p[3] | p[4] << 8, md = p[5]; var A = this.pads[src].slice(3, 199), B = this.pads[dst].slice(3, 199); this.pads[dst].set(A, 3); if (md === 1) this.pads[src].set(B, 3); else this.pads[src].fill(0, 3, 199); return this.out(5, [0x15, 0], true); }
+      if (c === 0x95) {
+        var src = p[1] | p[2] << 8, dst = p[3] | p[4] << 8, md = p[5], A = this.pads[src].slice(3, 199), B = this.pads[dst].slice(3, 199);
+        this.pads[dst].set(A, 3); if (md === 1) this.pads[src].set(B, 3); else this.pads[src].fill(0, 3, 199);
+        var sp4 = root.TP.sp404, fa = '/SP404REMOTE///' + sp4.smpPath(this.project + 1, src), fb = '/SP404REMOTE///' + sp4.smpPath(this.project + 1, dst), da = this.fs[fa], db = this.fs[fb];
+        if (da) this.fs[fb] = da; else delete this.fs[fb];
+        if (md === 1 && db) this.fs[fa] = db; else delete this.fs[fa];
+        this.out(5, [0x15, 0], true); this.out(5, [0x1A, this.project, 0], true); return;
+      }
       if (c === 0x9D) return this.out(5, [0x1D, 0], true);
+      // proyecto: cambiar (9A), borrar para importar (92), recargar (B1)
+      if (c === 0x9A) { this.project = p[1]; this.reloadProject(); this.out(5, [0x1A, 0], true); return; }
+      if (c === 0x92) {
+        var pre = '/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/';
+        Object.keys(this.fs).forEach(function (k) { if (k.indexOf(pre) === 0) delete self.fs[k]; });
+        this.log.push('BORRADO ' + (this.project + 1)); this.reloadProject();
+        this.out(5, [0x12, 0], true); this.out(5, [0x1A, this.project, 0], true); return;
+      }
+      if (c === 0xB1) { this.out(5, [0x31, 0], true); setTimeout(function () { self.reloadProject(); self.log.push('RECARGADO ' + (p[1] + 1)); self.out(5, [0x2C, 0, 0, 0, 0], true); }, 60); return; }
       if (c === 0x9F) { var pp = p[1] | p[2] << 8, f = this.fs['/SP404REMOTE///' + root.TP.sp404.smpPath(this.project + 1, pp)]; var sz = this.pads[pp][3] | this.pads[pp][4] << 8 | this.pads[pp][5] << 16 | this.pads[pp][6] << 24; return this.out(5, [0x1F, p[1], p[2], f && f.length === sz ? 0 : 5], true); }
       if (c === 0x8E) return this.out(5, [0x0E, p[1], p[2], 0], true);
       if (c === 0x8F) return this.out(5, [0x0F, p[1], p[2], 0], true);
@@ -103,6 +127,7 @@
       if (op === 0x03) { delete this.handles[first.i]; return st(0); }
       if (op === 0x07) { this.handles[first.i].pos = second.u; return st(second.u); }
       if (op === 0x06) {
+        if (this.failWrites != null && --this.failWrites < 0) { this.failWrites = null; return st(-1, 4); }
         var hd = this.handles[first.i], d = tail.slice(0, second.u), f = this.fs[hd.path], end = hd.pos + d.length;
         if (f.length < end) { var nf = new Uint8Array(end); nf.set(f); f = nf; } f.set(d, hd.pos); this.fs[hd.path] = f; hd.pos = end; hd.batch += d.length;
         if (second.last) { var b = hd.batch; hd.batch = 0; st(b); } return;

@@ -169,14 +169,15 @@
     function op(label, title, fn, cls) { var b = el('button', cls || '', label); b.title = title; b.onclick = fn; ops.appendChild(b); return b; }
     op('📂 Cargar audio', 'Cargar un WAV, AIFF, MP3 o FLAC en este pad', function () { h.loadFile(pad); });
     op('✂ Recortar', 'TRUNCATE: deja solo lo que hay entre S y E (como en la SP)', async function () {
-      try { E.pushUndo(pad); M.truncate(pad); view[pad.id] = null; await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); SPL.toast('Muestra recortada', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
+      try { E.pushUndo(pad); M.truncate(pad); view[pad.id] = null; await SPL.audio.preparePad(P, pad); h.changed(pad, 'data', 'truncate'); E.render(box, P, pad, h); SPL.toast('Muestra recortada', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
     });
     op('📈 Normalizar', 'NORMALIZE: sube el volumen hasta el máximo sin saturar', async function () {
-      try { E.pushUndo(pad); var db = M.normalize(pad); await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); SPL.toast('Normalizada (+' + db.toFixed(1).replace('.', ',') + ' dB)', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
+      try { E.pushUndo(pad); var db = M.normalize(pad); await SPL.audio.preparePad(P, pad); h.changed(pad, 'data', 'normalize'); E.render(box, P, pad, h); SPL.toast('Normalizada (+' + db.toFixed(1).replace('.', ',') + ' dB)', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
     });
-    var ub = op('↶ Deshacer', 'Deshace recortar, normalizar o cargar', async function () { if (E.undo(pad)) { await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); } });
+    var ub = op('↶ Deshacer', 'Deshace recortar, normalizar o cargar', async function () { if (E.undo(pad)) { await SPL.audio.preparePad(P, pad); h.changed(pad, 'data', 'undo'); E.render(box, P, pad, h); } });
     ub.disabled = !E.canUndo(pad);
     op('⇄ Mover…', 'Mover o intercambiar este pad con otro (también sus notas)', function () { h.movePad(pad); });
+    if (h.duplicatePad) op('⧉ Duplicar…', 'Copiar la muestra y sus ajustes en otro pad', function () { h.duplicatePad(pad); });
     op('🗑 Borrar', 'Vaciar el pad (sus notas se quedan en los patrones)', function () { h.clearPad(pad); }, 'danger');
     box.appendChild(ops);
     if (h.extra) h.extra(box, pad);

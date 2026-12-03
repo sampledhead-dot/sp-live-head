@@ -75,6 +75,7 @@ with sync_playwright() as p:
     pg.goto("file://" + ROOT)
     print("== Conectar ==")
     check(pg.evaluate("SPL.dev.available()") == "apk", "con el SHUsb del APK, la app usa el USB del teléfono")
+    pg.evaluate("SPL.dev.follow.project = false")     # aquí se prueba abrir otro proyecto SIN cambiar la SP (lo otro, en livesp.py)
     pg.click("#btn-usb2")
     pg.click("#modal-body button:has-text('Conectar')")
     pg.wait_for_function("SPL.dev.connected() && SPL.dev.info", timeout=15000)
