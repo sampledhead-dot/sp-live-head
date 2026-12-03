@@ -121,6 +121,7 @@
     if (menu) menu.refresh();
   }
   U.loadProject = loadProject;
+  U.fullRefresh = function () { fullRefresh(); };
 
   function newProject() {
     if (!confirmDiscard()) return;

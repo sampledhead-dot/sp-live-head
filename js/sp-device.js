@@ -383,6 +383,124 @@
     return p0 + 1;
   };
 
+  /* ---------- un proyecto de la app → archivos de un proyecto de la SP (PADCONF, SMPL, PTN) ----------
+     PADCONF.BIN (52 000 B, big-endian, versión 3), igual que los de la SP del usuario: cabecera fija, 28 ajustes en 0x10
+     (tempo del proyecto, volúmenes, tempos de banco = BPM×100<<1), nombre en 0x80, 160 fichas de 43 palabras en 0xA0,
+     160 nombres de 24 B en 0x6C20 (vacío = 23 espacios), 160 bloques de 128 B a FF en 0x7B20. Sin PICTURE (la SP pone las suyas). */
+  var PC_HEAD = [0x52, 0x46, 0x50, 0x44, 0, 0, 0, 0xA0, 3, 0, 0, 0, 0, 0, 0x7A, 0x80];
+  var PC_SET = [9000, 0, 0, 0x40, 0x40, 0x40, 0, 0x20, 0x20, 0x20, 0x20, 0x20];
+  var PAD_DEF = { 3: 127, 4: 1, 6: 1, 9: 9000, 16: 10000, 17: 1, 18: 64, 20: 1, 21: 2, 23: 100 };
+  function asciiName(s, n) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, n); }
+  function wavToSmp(pad) {                      // muestra de 16 bit a 48 kHz: se pasa tal cual (sin volver a cuantizar)
+    var w = M.parseWav(pad.data); if (!w || w.bits !== 16 || w.sr !== 48000 || w.format !== 1 || w.ch < 1 || w.ch > 2) return null;
+    var pcm = pad.data.subarray(w.dataAt, w.dataAt + w.frames * w.ch * 2), n = pcm.length, out = new Uint8Array(512 + n);
+    out.set(S4().smpHeader(n, w.ch), 0);
+    for (var i = 0; i < n; i += 2) { out[512 + i] = pcm[i + 1]; out[513 + i] = pcm[i]; }
+    return { smp: out, ch: w.ch, frames: n / 2 / w.ch, ratio: 1 };
+  }
+  V.buildProjectFiles = async function (P, name, prog) {
+    prog = prog || function () { };
+    var Q = SPL.sp, pc = new Uint8Array(52000), dv = new DataView(pc.buffer), files = [];
+    pc.set(PC_HEAD, 0);
+    var tempos = []; for (var b = 0; b < 10; b++) tempos[b] = P.spInfo && P.spInfo.tempos && P.spInfo.tempos[b] ? P.spInfo.tempos[b] : 90;
+    P.patterns.slice().sort(function (x, y) { return M.cmpId(x.id, y.id); }).forEach(function (pat) { var b = M.BANKS.indexOf(pat.id[0]); if (!tempos.set) tempos.set = {}; if (!tempos.set[b]) { tempos.set[b] = 1; tempos[b] = pat.bpm; } });
+    PC_SET.forEach(function (v, i) { dv.setUint32(0x10 + i * 4, v, false); });
+    for (b = 0; b < 10; b++) dv.setUint32(0x10 + (12 + b) * 4, (Math.round(SPL.clamp(tempos[b], 40, 200) * 100) & 0xFFFF) << 1, false);
+    var nm = asciiName(name || P.name || 'SP LIVE HEAD', 31); for (var c = 0; c < 31; c++) pc[0x80 + c] = c < nm.length ? nm.charCodeAt(c) : 0x20;
+    for (var i = 0; i < 160; i++) {
+      Object.keys(PAD_DEF).forEach(function (k) { dv.setUint32(0xA0 + i * 172 + k * 4, PAD_DEF[k], false); });
+      for (c = 0; c < 23; c++) pc[0x6C20 + i * 24 + c] = 0x20;
+    }
+    pc.fill(0xFF, 0x7B20, 0x7B20 + 160 * 128);
+    var pads = P.pads.filter(M.hasSound);
+    for (var j = 0; j < pads.length; j++) {
+      var pad = pads[j], idx = V.padIndex(pad.id), at = 0xA0 + idx * 172;
+      prog(j / Math.max(1, pads.length), 'Preparando muestra ' + pad.id + ' (' + (j + 1) + '/' + pads.length + ')');
+      var cv = wavToSmp(pad);
+      if (!cv) { var a = await to48k(pad); cv = { smp: S4().smpFromFloat(a.L, a.R), ch: 2, frames: a.frames, ratio: a.ratio }; }
+      var bpf = 2 * cv.ch, r = cv.ratio;
+      var s0 = Math.round(pad.start * r), e0 = Math.min(cv.frames, Math.round(pad.end * r)), lt = Math.max(s0, Math.min(e0 - 1, Math.round(pad.loopTop * r)));
+      var w = (pad.spRaw || []).slice(0, 43); for (var k = 0; k < 43; k++) if (w[k] == null) w[k] = PAD_DEF[k] || 0;
+      w[0] = cv.smp.length; w[1] = 512 + s0 * bpf; w[2] = 512 + e0 * bpf; w[11] = 512 + lt * bpf;
+      w[3] = SPL.clamp(pad.level == null ? 127 : pad.level, 0, 127); w[4] = pad.gate ? 1 : 0; w[5] = pad.loop ? 0x7FFFFFFF : 0;
+      w[7] = pad.mute || 0; w[18] = 64 + SPL.clamp(pad.pan || 0, -50, 50);
+      var pm = w[15] >>> 0; w[15] = pm >= 2 ? (pad.reverse ? 3 : 2) : (pad.reverse ? 1 : 0);
+      if (pad.vinyl === false) { w[17] = 0; w[13] = SPL.clamp(pad.pitch | 0, -12, 12) >>> 0; w[14] = SPL.clamp(pad.fine | 0, -100, 100) >>> 0; }
+      else { w[17] = 1; w[13] = 0; w[14] = 0; w[16] = SPL.clamp(M.spSpeed(pad), M.SPEED_MIN, M.SPEED_MAX); }
+      for (k = 0; k < 43; k++) dv.setUint32(at + k * 4, w[k] >>> 0, false);
+      var pn = asciiName(pad.name || pad.id, 23); for (c = 0; c < 24; c++) pc[0x6C20 + idx * 24 + c] = c < pn.length ? pn.charCodeAt(c) : 0;
+      files.push(['SMPL/BANK' + (Math.floor(idx / 16) + 1) + '-' + String(idx % 16 + 1).padStart(2, '0') + '.SMP', cv.smp]);
+      pad.spRaw = w.slice(0, 25);
+    }
+    var lost = 0;
+    P.patterns.forEach(function (pat) { var rr = Q.patternToPtn(P, pat); files.push([Q.patFile(pat.id), rr.bytes]); lost += rr.lostExtra; });
+    files.unshift(['PADCONF.BIN', pc]);
+    return { files: orderFiles(files), tempos: tempos, lostExtra: lost };
+  };
+  /* Un zip de la app (copia de la SP o carpeta PROJECT_xx comprimida) → archivos tal cual, relativos a la carpeta del proyecto */
+  V.filesFromSpZip = async function (blobOrBuf) {
+    var z = await JSZip.loadAsync(blobOrBuf), names = Object.keys(z.files).filter(function (n) { return !z.files[n].dir; });
+    var pcName = names.filter(function (n) { return /(^|\/)PADCONF\.BIN$/i.test(n); })[0];
+    if (!pcName) return null;
+    var pre = pcName.slice(0, pcName.length - 'PADCONF.BIN'.length), out = [];
+    for (var i = 0; i < names.length; i++) {
+      var n = names[i]; if (n.indexOf(pre) !== 0) continue;
+      var rel = n.slice(pre.length); if (!/^(PADCONF\.BIN|PICTURE\/[^\/]+|PTN\/[^\/]+|SMPL\/[^\/]+)$/i.test(rel)) continue;
+      out.push([rel.replace(/^(picture|ptn|smpl)\//i, function (m) { return m.toUpperCase(); }), await z.files[n].async('uint8array')]);
+    }
+    return orderFiles(out);
+  };
+  /* ¿Qué proyectos de la SP están vacíos? (sin PADCONF.BIN) */
+  V.projectSlots = async function () {
+    var d = V.d, out = [];
+    for (var i = 1; i <= 16; i++) { var st = await d.exists(S4().projPath(i) + '/PADCONF.BIN'); out.push(!st); }
+    return out;
+  };
+  /* Enviar un proyecto (archivos ya preparados) al hueco n (1–16) de la SP. Si no está vacío, antes se hace copia de seguridad.
+     La SP se queda en ese proyecto. */
+  V.sendProjectTo = async function (n, files, prog, opts) {
+    prog = prog || function () { }; opts = opts || {};
+    var d = V.d; if (!V.connected()) throw new Error('La SP-404MK2 no está conectada');
+    if (!files.some(function (f) { return f[0] === 'PADCONF.BIN'; })) throw new Error('Falta PADCONF.BIN');
+    V.restoring = true; d.busy++;
+    var backup = null, erased = false;
+    try {
+      await liveQ;
+      if (!V.st || V.st.project !== n - 1) { prog(0, 'Cambiando la SP al proyecto ' + n + '…'); V.expectProject = n - 1; V.st = await d.selectProject(n - 1); }
+      var empty = !(await d.exists(S4().projPath(n) + '/PADCONF.BIN'));
+      if (!empty) {
+        backup = await readProject(n, function (f, t) { prog(f * 0.4, t); });
+        var zb = await V.zipFiles(backup, 'PROJECT_' + String(n).padStart(2, '0'));
+        try { await SPL.lib.put({ id: SPL.lib.newId(), kind: 'spbackup', name: 'Copia SP · proyecto ' + n + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' '), blob: zb, size: zb.size, savedAt: Date.now(), project: n }); }
+        catch (e) { SPL.step('No se pudo guardar la copia en la app: ' + e.message); }
+      }
+      erased = true;
+      var t0 = empty ? 0 : 0.4;
+      await d.restoreProject(n - 1, files, function (i, k, name) { prog(t0 + (0.98 - t0) * i / Math.max(1, k), 'Escribiendo en la SP: ' + name + ' (' + (i + 1) + '/' + k + ')'); });
+      V.st = await d.op(function () { return d.status(); });
+      await refreshInfo();
+      prog(1, 'Proyecto enviado a la SP (' + n + ')');
+      SPL.step('Proyecto enviado al hueco ' + n + ' de la SP (' + files.length + ' archivos' + (empty ? ', estaba vacío' : ', copia de seguridad hecha') + ')');
+      return { empty: empty, files: files.length };
+    } catch (e) {
+      if (erased && backup) {
+        prog(0.5, 'Algo falló: restaurando la copia de seguridad en la SP…');
+        try { await d.restoreProject(n - 1, orderFiles(backup), function (i, k, name) { prog(0.5 + 0.5 * i / k, 'Restaurando: ' + name); }); e.message += ' (se ha restaurado la copia de seguridad)'; }
+        catch (e2) { e.message += ' — y no se pudo restaurar la copia (' + e2.message + '). La copia está en «Mis proyectos».'; }
+      }
+      throw e;
+    } finally { d.busy--; V.restoring = false; V.expectProject = null; changed(); }
+  };
+  /* Tras enviar el proyecto abierto en la app, la app queda enlazada a ese hueco (editar en la SP y guardar patrones) */
+  V.linkSent = function (P, n, built) {
+    var Q = SPL.sp;
+    P.fromDevice = { project: n };
+    P.patterns.forEach(function (pat) { pat.sp = { file: Q.patFile(pat.id), ticks: Math.round(pat.beats * 480), tsNum: pat.tsNum, tsCode: Q.TS_CODE[pat.tsNum] || 0, extra: (pat.sp && pat.sp.ticks === Math.round(pat.beats * 480) && pat.sp.extra) || [], sig: Q.patSig(pat) }; });
+    P.spPatIds = P.patterns.map(function (p) { return p.id; });
+    P.spInfo = P.spInfo || {}; P.spInfo.tempos = built && built.tempos ? built.tempos.slice(0, 10) : (P.spInfo.tempos || []);
+    changed();
+  };
+
   // ---------- ventana «SP-404MK2 por USB» ----------
   V.dialog = function (ui) {
     var wrap = el('div', 'devbox'), m;
@@ -446,9 +564,22 @@
           catch (e) { busy(null, ''); msg.textContent = e.message || String(e); }
           bk.disabled = false;
         };
-        it.appendChild(op); it.appendChild(bk); list.appendChild(it);
+        var se = el('button', null, '⬆ Enviar aquí'); se.title = 'Enviar a este hueco de la SP un proyecto de la app (o una copia)';
+        se.onclick = function () { sendHere(i + 1, names[i] || ('PROJECT_' + (i + 1))); };
+        it.appendChild(op); it.appendChild(bk); it.appendChild(se); list.appendChild(it);
       })(i);
       body.appendChild(list);
+      // huecos vacíos (sin PADCONF.BIN)
+      V.projectSlots().then(function (sl) {
+        V.slots = sl;
+        Array.prototype.forEach.call(list.children, function (it, i) {
+          if (!sl[i]) return;
+          it.classList.add('empty');
+          var sm = it.querySelector('.meta small'); if (sm) sm.textContent = 'Vacío: puedes enviarle un proyecto de la app';
+          var ob = it.querySelector('button.primary'); if (ob) ob.disabled = true;
+          var cb = it.querySelectorAll('button')[1]; if (cb) cb.disabled = true;
+        });
+      }).catch(function () { });
       body.appendChild(el('p', 'note', 'La copia (zip) guarda la carpeta del proyecto tal cual (PADCONF.BIN, PTN, SMPL, PICTURE): se puede abrir en la app y sirve de respaldo.'));
       // copias de seguridad hechas al guardar en la SP: restaurar en el proyecto actual
       var bx = el('div', 'devbackups'); body.appendChild(bx);
@@ -472,6 +603,80 @@
           it.appendChild(dl); it.appendChild(rs); bx.appendChild(it);
         });
       }).catch(function () { });
+    }
+    /* ---- enviar un proyecto de la app (o una copia) a un hueco de la SP ---- */
+    function overlay(title, bodyEl, buttons) {
+      var ov = el('div', 'modal ask'), bx = el('div', 'modal-box'), ft = el('div', 'modal-foot');
+      bx.appendChild(el('h2', null, title)); bx.appendChild(bodyEl);
+      function close() { ov.remove(); }
+      (buttons || []).forEach(function (b) { var bt = el('button', b.cls || '', b.label); bt.onclick = function () { if (b.onClick) b.onClick(close, bt); else close(); }; ft.appendChild(bt); });
+      bx.appendChild(ft); ov.appendChild(bx); document.body.appendChild(ov);
+      ov.onclick = function (e) { if (e.target === ov) close(); };
+      return close;
+    }
+    async function sourceFiles(src, prog) {      // → { files, P (si se ha generado desde un proyecto de la app), built, label }
+      var P = null;
+      if (src.kind === 'app') P = src.P;
+      else if (src.kind === 'spbackup') { var f0 = await V.filesFromSpZip(src.rec.blob); if (!f0) throw new Error('La copia no tiene PADCONF.BIN'); return { files: f0, label: src.label }; }
+      else if (src.kind === 'splive') { P = await M.fromZip(await JSZip.loadAsync(await src.rec.blob.arrayBuffer())); P.libName = src.rec.name; }
+      else if (src.kind === 'live') { P = await SPL.live.importZip(await src.rec.blob.arrayBuffer(), src.rec.name + '.zip'); P.libName = src.rec.name; }
+      else if (src.kind === 'file') {
+        var buf = await src.file.arrayBuffer(), f1 = await V.filesFromSpZip(buf).catch(function () { return null; });
+        if (f1) return { files: f1, label: src.label };
+        var z = await JSZip.loadAsync(buf);
+        P = M.isNativeZip(z) ? await M.fromZip(z) : await SPL.live.importZip(buf, src.file.name);
+      }
+      if (!P) throw new Error('No se ha podido leer el proyecto');
+      prog(0, 'Preparando el proyecto para la SP…');
+      var built = await V.buildProjectFiles(P, P.libName || (P.spInfo && P.spInfo.name) || P.name, function (f, t) { prog(f * 0.2, t); });
+      return { files: built.files, P: P, built: built, label: src.label };
+    }
+    function sendHere(n, slotName) {
+      var w = el('div'), lst = el('div', 'projlist'), AP = SPL.state && SPL.state.P;
+      w.appendChild(el('p', 'note', 'Elige qué enviar al proyecto ' + n + ' de la SP:'));
+      w.appendChild(lst);
+      var close;
+      function pick(src) { close(); confirmSend(n, slotName, src); }
+      function item(title, sub, src) {
+        var it = el('div', 'projitem'), mt = el('div', 'meta'); mt.appendChild(el('b', null, title)); if (sub) mt.appendChild(el('small', null, sub));
+        var b = el('button', 'primary', 'Elegir'); b.onclick = function () { pick(src); }; it.appendChild(mt); it.appendChild(b); lst.appendChild(it);
+      }
+      var apn = AP ? (AP.libName || (AP.spInfo && AP.spInfo.name) || AP.name) : '';
+      if (AP) item('El proyecto abierto en la app', '«' + apn + '» · ' + AP.pads.filter(M.hasSound).length + ' pad(s) · ' + AP.patterns.length + ' patrón(es)', { kind: 'app', P: AP, label: '«' + apn + '»' });
+      var fi = el('input'); fi.type = 'file'; fi.accept = '.zip,.splive'; fi.hidden = true; w.appendChild(fi);
+      fi.onchange = function () { if (fi.files[0]) pick({ kind: 'file', file: fi.files[0], label: '«' + fi.files[0].name + '»' }); };
+      item('Un archivo del dispositivo…', 'Zip de un proyecto de la SP (copia), .splive o zip de Ableton hecho con la app', null);
+      lst.lastChild.querySelector('button').onclick = function () { fi.click(); };
+      SPL.lib.list().then(function (recs) {
+        (recs || []).sort(function (a, b) { return (b.savedAt || 0) - (a.savedAt || 0); }).forEach(function (r) {
+          var k = r.kind === 'spbackup' ? 'spbackup' : r.kind === 'splive' ? 'splive' : 'live';
+          item(r.name, k === 'spbackup' ? 'Copia de un proyecto de la SP (se envía tal cual)' : 'Guardado en «Mis proyectos»', { kind: k, rec: r, label: '«' + r.name + '»' });
+        });
+      }).catch(function () { });
+      close = overlay('Enviar al proyecto ' + n + ' de la SP', w, [{ label: 'Cancelar' }]);
+    }
+    function confirmSend(n, slotName, src) {
+      var empty = V.slots ? V.slots[n - 1] : null, w = el('div');
+      if (empty) w.appendChild(el('p', null, 'Se enviará ' + src.label + ' al proyecto ' + n + ' de la SP, que está vacío.'));
+      else {
+        w.appendChild(el('p', 'warnbox', '⚠ El proyecto ' + n + ' de la SP («' + slotName + '») NO está vacío: se BORRARÁ y se sustituirá por ' + src.label + '.'));
+        w.appendChild(el('p', 'note', 'Antes se hace una copia de seguridad del proyecto ' + n + ' (queda en «Mis proyectos» y aquí, en Copias de seguridad). Si algo falla, se vuelve a escribir la copia.'));
+      }
+      w.appendChild(el('p', 'note', 'La SP pasará a ese proyecto. No la apagues ni quites el cable hasta que termine (las muestras van a unos 2 MB por segundo).'));
+      var armed = !!empty;
+      overlay(empty ? 'Enviar a la SP' : 'Sustituir un proyecto de la SP', w, [{ label: 'Cancelar' }, { label: empty ? '⬆ Enviar' : 'Sustituir el proyecto ' + n, cls: empty ? 'primary' : 'danger', onClick: async function (close, bt) {
+        if (!armed) { armed = true; bt.textContent = '¿Seguro? Toca otra vez para borrar el ' + n; return; }
+        close();
+        busy(0.01, 'Preparando…');
+        try {
+          var s = await sourceFiles(src, busy);
+          var r = await V.sendProjectTo(n, s.files, function (f, t) { busy(0.2 + f * 0.8, t); });
+          if (s.P && src.kind === 'app') { V.linkSent(s.P, n, s.built); if (ui && ui.fullRefresh) ui.fullRefresh(); }
+          busy(null, src.label + ' enviado al proyecto ' + n + ' de la SP' + (r.empty ? '.' : ' (antes se hizo una copia de seguridad).') + (s.built && s.built.lostExtra ? ' Ojo: ' + s.built.lostExtra + ' evento(s) de Roll no se conservaron.' : ''));
+          SPL.toast(src.label + ' → proyecto ' + n + ' de la SP', 'ok');
+          paint();
+        } catch (e) { busy(null, ''); msg.textContent = e.message || String(e); SPL.fail(e, 'enviar un proyecto a la SP'); }
+      } }]);
     }
     async function paintFiles() {
       var bar2 = el('div', 'row');

@@ -235,3 +235,7 @@ pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radiu
   .projitem button { flex: 1 1 auto; min-height: 40px; }
   .devfollow label { font-size: 13px; }
 }
+.projitem.empty { border-style: dashed; opacity: .9; }
+.projitem.empty .meta small { color: var(--accent-hi); }
+.warnbox { background: rgba(217, 96, 11, .15); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; color: var(--text); }
+.modal.ask .projlist { max-height: 55vh; overflow: auto; }
