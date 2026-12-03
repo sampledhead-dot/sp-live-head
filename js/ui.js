@@ -100,7 +100,7 @@
   async function loadProject(P) {
     SPL.partial = { pistas: P.tracks.length, patrones: P.patterns.length, pads: P.pads.length, avisos: P.warnings.length, origen: P.origin };
     SPL.step('Cargando muestras');
-    S.P = P; S.sel.clear(); SPL.edit.reset(); SPL.modified = false;
+    S.P = P; S.sel.clear(); SPL.edit.reset(); SPL.modified = false; S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
     await SPL.audio.prepareAll(P, function (n, tot) { status('Cargando muestras… ' + n + '/' + tot); });
     var bad = P.pads.filter(function (p) { return p.bufErr; });
     if (bad.length) SPL.toast(bad.length + ' muestra(s) no se pudieron cargar (' + bad[0].bufErr + ')', 'warn');
@@ -315,7 +315,7 @@
     if (U.devChanged) try { U.devChanged.inRefresh = true; U.devChanged(); } catch (e) { } finally { if (U.devChanged) U.devChanged.inRefresh = false; }
     if (S.P) M.tracks(S.P);
     if (S.P && S.trackIdx != null && !M.trackByIdx(S.P, S.trackIdx)) S.trackIdx = S.P.tracks.length ? S.P.tracks[0].idx : null;
-    renderPadTabs(); renderPadGrid(); renderPadEditor();
+    renderPadTabs(); renderPadMode(); renderPadGrid(); renderPadEditor();
     renderPatTabs(); renderPatGrid(); renderTrackTabs();
     syncTransport(); refreshTitle();
     SPL.roll.layout();
@@ -397,12 +397,17 @@
         if (pad.bufErr) t.classList.add('bad');
         if (S.pat && padHasNotes(pad, S.pat)) t.appendChild(el('span', 'pdot'));
       }
+      var src = S.padMode !== 'pads' ? P.padById[S.modeSrc] : null;
+      if (src) {                                  // CHROMATIC o 16 VELOCITY: los 16 pads tocan el pad elegido
+        t.innerHTML = ''; t.className = 'pad keytile' + (S.padMode === 'chrom' && keySemis(i) === 0 ? ' base' : '');
+        t.appendChild(el('span', 'pn', String(i + 1)));
+        if (S.padMode === 'chrom') { var st = keySemis(i); t.appendChild(el('span', 'kbig', (st > 0 ? '+' : '') + st)); t.appendChild(el('span', 'pname', noteName(st))); }
+        else { t.appendChild(el('span', 'kbig', String(VEL16[i]))); t.appendChild(el('span', 'pname', 'velocidad')); }
+      }
       t.onpointerdown = function (e) {
         e.preventDefault();
-        selectPad(id);
-        if (!pad) return;
-        SPL.audio.previewStart(pad, 0);
-        var stop = function () { SPL.audio.previewStop(pad); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
+        padAction(id, true, null, true);
+        var stop = function () { padAction(id, false, null, true); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
         window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
       };
       t.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
@@ -703,7 +708,91 @@
 
   // ---------- MIDI desde la SP ----------
   var recHeld = {};
-  function onMidiPad(id, on, vel) {
+  /* ---- modos de tocar como en la SP: PADS, CHROMATIC (un pad en escala, el tono original en el pad 5) y 16 VELOCITY ----
+     CHROMATIC: pad n → n − 5 semitonos (+ desplazamiento); se graba en la pista cromática del pad (en la SP, b3 = 137 + semitonos).
+     16 VELOCITY: pad 1 = 127 … pad 16 = 1 (los valores de la SP; el orden, por cómo se tocaron en «demo sh», sin confirmar con la SP). */
+  var VEL16 = [127, 110, 100, 90, 80, 70, 60, 50, 40, 30, 25, 20, 15, 10, 5, 1];
+  S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
+  function keySemis(i) { return i + 1 - 5 + (S.chromShift || 0); }
+  function noteName(st) { var N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], n = 60 + st; return N[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2); }
+  function renderPadMode() {
+    var box = $('pad-mode'); if (!box) return; box.innerHTML = '';
+    var P = S.P; if (!P) return;
+    var seg = el('div', 'seg');
+    [['pads', 'PADS'], ['chrom', 'CHROMATIC'], ['vel', '16 VELOCITY']].forEach(function (m) {
+      var b = el('button', S.padMode === m[0] ? 'on' : '', m[1]); b.onclick = function () { setPadMode(m[0]); }; seg.appendChild(b);
+    });
+    box.appendChild(seg);
+    var src = P.padById[S.modeSrc];
+    if (S.padMode !== 'pads' && src) {
+      var info = el('div', 'modeinfo');
+      info.appendChild(el('span', null, (S.padMode === 'chrom' ? 'Escala de ' : 'Velocidades de ') + src.id + ' · ' + (src.name || '')));
+      if (S.padMode === 'chrom') {
+        var mk = function (lab, d, tip) { var b = el('button', 'small', lab); b.title = tip; b.onclick = function () { S.chromShift = SPL.clamp((S.chromShift || 0) + d, -36, 36); renderPadMode(); renderPadGrid(); }; return b; };
+        info.appendChild(mk('Oct −', -12, 'Una octava abajo')); info.appendChild(mk('−', -1, 'Un semitono abajo'));
+        info.appendChild(el('b', null, (S.chromShift > 0 ? '+' : '') + (S.chromShift || 0)));
+        info.appendChild(mk('+', 1, 'Un semitono arriba')); info.appendChild(mk('Oct +', 12, 'Una octava arriba'));
+      }
+      box.appendChild(info);
+    }
+  }
+  function setPadMode(m) {
+    var P = S.P; if (!P) return;
+    if (m !== 'pads') {
+      var src = P.padById[S.padMode === 'pads' ? S.padId : S.modeSrc] || P.padById[S.padId];
+      if (!src || !M.hasSound(src)) { SPL.toast('Elige primero un pad con muestra (como en la SP)', 'warn'); return; }
+      S.modeSrc = src.id;
+      if (m === 'chrom' && !src.chromatic) {
+        M.setChromatic(P, src, true); M.tracks(P); SPL.modified = true;
+        SPL.toast(src.id + ' se toca en cromático: tiene su propia pista de notas (los demás pads del banco siguen igual)', 'ok');
+      }
+      if (m === 'chrom' && S.padMode !== 'chrom') S.chromShift = 0;
+    }
+    S.padMode = m;
+    renderPadMode(); fullRefresh();
+  }
+  U.setPadMode = setPadMode;
+  function flashTile(id) {
+    var tile = document.querySelector('#pad-grid .pad[data-id="' + id + '"]');
+    if (tile) { tile.classList.remove('hit'); void tile.offsetWidth; tile.classList.add('hit'); setTimeout(function () { tile.classList.remove('hit'); }, 200); }
+  }
+  /* Un pad tocado (en pantalla o por MIDI): suena y, si se está grabando y el patrón suena, se escribe la nota */
+  function padAction(id, on, vel, screen) {
+    var P = S.P; if (!P) return;
+    var src = S.padMode !== 'pads' ? P.padById[S.modeSrc] : null;
+    var idx = Number(id.slice(1)) - 1, pad, semis = 0, key, k, v = vel || 100;
+    if (src && S.padMode === 'chrom') { pad = src; semis = keySemis(idx); key = src.id; k = 60 + semis; }
+    else if (src && S.padMode === 'vel') { pad = src; v = VEL16[idx]; key = src.bank; k = M.padNote(src.index); if (src.chromatic) { key = src.id; k = 60; } }
+    else { pad = P.padById[id]; if (pad) { key = M.trackKeyForPad(pad); k = pad.chromatic ? 60 : M.padNote(pad.index); } }
+    if (on) {
+      if (!src && (screen || SPL.midi.follow) && S.padId !== id) selectPad(id);
+      if (src) flashTile(id);
+      if (pad) SPL.audio.previewStart(pad, semis, v);
+      var PL = SPL.audio.player;
+      if (S.rec && PL.playing && pad && S.pat) {
+        var t = PL.position(), g = SPL.edit.gridBeats(S.grid);
+        if (SPL.midi.quant && g > 0) t = Math.round(t / g) * g;
+        if (t >= S.pat.beats - 1e-6) t = 0;
+        var n = { t: t, d: g > 0 ? g : 0.25, v: v, k: k };
+        var before = SPL.edit.snapshot(S.pat);
+        (S.pat.clips[key] = S.pat.clips[key] || []).push(n);
+        SPL.edit.commit(S.pat, before);
+        recHeld[id] = { n: n, start: PL.position() };
+        if (!M.trackByIdx(P, key)) M.tracks(P);
+        U.changed();
+      }
+    } else {
+      if (pad) SPL.audio.previewStop(pad);
+      var h = recHeld[id]; delete recHeld[id];
+      if (h && SPL.audio.player.playing) {
+        var len = SPL.audio.player.position() - h.start; if (len < 0) len += S.pat.beats;
+        h.n.d = Math.max(0.05, Math.min(len, S.pat.beats - h.n.t)); SPL.roll.redraw();
+      }
+    }
+  }
+  U.padAction = padAction;
+  function onMidiPad(id, on, vel) { return padAction(id, on, vel, false); }
+  function onMidiPadOld(id, on, vel) {
     var P = S.P; if (!P) return;
     var pad = P.padById[id];
     if (on) {
@@ -734,6 +823,7 @@
   /* La SP por USB: el pad que tocas o eliges en la SP se elige en la app (como la app de Roland) */
   function onSpFollow(id, hit) {
     var P = S.P; if (!P) return;
+    if (S.padMode !== 'pads') { if (hit) flashTile(id); return; }
     var PL = SPL.audio.player;
     if (U.isMobile() && S.view !== 'pads' && !PL.playing && !S.rec) U.view('pads');
     if (S.padId !== id || id[0] !== S.padBank) selectPad(id);
@@ -912,7 +1002,7 @@
     if (SPL.midi.supported()) { try { if (localStorage.getItem('splive.midiIn')) SPL.midi.init().then(function () { $('btn-midi').classList.toggle('on', !!SPL.midi.input); }).catch(function () { }); } catch (e) { } }
 
     $('btn-play').onclick = function () { togglePlay(); };
-    $('btn-rec').onclick = function () { S.rec = !S.rec; syncTransport(); if (S.rec && !SPL.midi.input) SPL.toast('Para grabar, elige la entrada MIDI de la SP (🎹 MIDI) y pulsa ▶', 'warn'); };
+    $('btn-rec').onclick = function () { S.rec = !S.rec; syncTransport(); if (S.rec && !SPL.audio.player.playing) SPL.toast('Pulsa ▶ y toca los pads (en pantalla o los de la SP por MIDI): se graba en el patrón', 'ok'); };
     $('btn-undo').onclick = function () { undoRedo(false); };
     $('btn-redo').onclick = function () { undoRedo(true); };
     $('bpm').onchange = function () {

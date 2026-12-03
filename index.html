@@ -60,7 +60,7 @@
   <div id="editor" hidden>
     <div class="transport">
       <button id="btn-play" class="play">▶ Reproducir</button>
-      <button id="btn-rec" class="rec" title="Grabar lo que toques en los pads de la SP (MIDI) mientras suena">● Grabar</button>
+      <button id="btn-rec" class="rec" title="Grabar en el patrón lo que toques en los pads (en pantalla o los de la SP por MIDI) mientras suena">● Grabar</button>
       <button id="btn-tmore" class="mob" title="Más ajustes del patrón">⋯ Más</button>
       <label>Tempo <input id="bpm" type="number" min="20" max="300" step="0.1" value="120"></label>
       <label class="t-more">Compás <select id="ts"><option>4/4</option><option>3/4</option><option>2/4</option><option>5/4</option><option>6/4</option><option>7/4</option></select></label>
@@ -84,6 +84,7 @@
         <section class="card v-pads">
           <h3><span>Bancos de pads</span><small id="dev-badge" class="badge" hidden></small></h3>
           <div id="pad-tabs" class="banktabs"></div>
+          <div id="pad-mode" class="padmode"></div>
           <div id="pad-grid" class="grid4"></div>
           <div id="pad-editor" class="padeditor"></div>
         </section>

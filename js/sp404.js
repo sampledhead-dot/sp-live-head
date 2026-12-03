@@ -177,6 +177,8 @@
         if (pt.other) P.warnings.push('Patrón ' + padname(k - 1) + ': ' + pt.other + ' evento(s) de Roll Set no se han convertido.');
       } catch (e) { P.warnings.push('Patrón ' + ptns[j] + ' no leído: ' + e.message); }
     }
+    // pad tocado con CHROMATIC = notas con varias teclas (b3). Una sola tecla no basta: en «demo sh 2» A13–A15 (bombo, charles,
+    // caja) llevan todas b3 = 141 y no son cromáticos. El resto del banco sigue en su Drum Rack; b3 se conserva al guardar en la SP.
     Object.keys(chromVals).forEach(function (pi) { if (Object.keys(chromVals[pi]).length > 1) P.padById[padname(Number(pi))].chromatic = true; });
     raw.forEach(function (r) {
       var pat = { id: r.id, bpm: r.bpm, tsNum: r.pt.tsNum, tsDen: 4, beats: r.pt.ticks / 480, clips: {} };
