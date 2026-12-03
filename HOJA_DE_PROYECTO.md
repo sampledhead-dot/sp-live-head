@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.13 (03-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.14 (03-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -50,6 +50,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - **MIDI**: reparto B (medido): notas 12–91 (canal 1 = A–E, canal 2 = F–J); o = (nota − 12) mod 16, pad = (3 − ⌊o/4⌋)·4 + o mod 4 + 1. Reparto A: canal 1–10 = banco A–J, nota 36 + T[pad − 1], T = 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3. «Automático» = B hasta que llega una nota por los canales 3–10.
 
 ## Reglas permanentes
+- **Grabar en directo sin retraso** (informe del usuario, 26.12.14): al tocar un pad, primero suena y después se actualiza la pantalla (requestAnimationFrame); la nota se apunta en el pulso que se OÍA al tocar (`SPL.audio.player.heardBeat(evento.timeStamp)`, con `AudioContext.getOutputTimestamp()`, o `currentTime − outputLatency` si no existe) más el «Ajuste grabación» en ms (⋯ Más; para Bluetooth); mientras se graba solo se redibuja la rejilla y el resto al parar. Prueba: `tests/reclat.py` (CPU 6× más lenta).
 - **Tono del pad según Vinyl**: con Vinyl, campo 16 (velocidad); sin Vinyl, campos 13/14 (corrección con proyectos del usuario: PROJECT_04 A01–A09 a −12,00 y demo B01 a +4,00 salían a 0). Pruebas: `tests/pitch.py`, `tests/follow.py`.
 - **Seguir a la SP por USB** (petición del usuario, como la app de Roland): activado por defecto; en el móvil cambia a la pestaña Pads salvo si la app está reproduciendo o grabando. «Que suene también en la app», apagado por defecto (la SP ya suena).
 - **Móvil (≤ 900 px)**: una vista cada vez con las pestañas Pads · Patrones · Notas; no apilar todo en una página. En la rejilla, un dedo edita y dos dedos hacen zoom (pellizcar) y desplazan. Es la referencia de la regla común:
@@ -78,9 +79,10 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `sendsp.py`: huecos vacíos, enviar el proyecto de la app al 7 (la SP cambia, la app queda enlazada, Python lo lee, reabierto = igual con el audio idéntico), sustituir el 3 desde «Mis proyectos» (aviso, segundo toque, copia), restaurar la copia (= original), copia de la SP al 8 (byte a byte) y zip del dispositivo al 9.
 - `loadmany.py`: varios archivos a la vez (orden 1, 2, 10; A15 → B01), una carpeta con subcarpeta (se ignora lo que no es audio) y arrastrar varios encima de un pad (sustituye con aviso).
 - `chromvel.py`: CHROMATIC (teclas de los pads, pista propia, Oct/semitono, grabar tocando en pantalla) y 16 VELOCITY (127 … 1, grabar por MIDI), banco mezclado en Live (Drum Rack + pista cromática) y teclas/velocidades en el PTN para la SP.
+- `reclat.py`: con la CPU 6× más lenta, el sonido arranca a los pocos ms al cambiar de pad (GATE y REVERSE incluidos); la nota grabada va al pulso que se oía (150 ms de salida simulados) y con el ajuste manual; grabar no redibuja la pantalla nota a nota.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Límites conocidos (26.12.13)
+## Límites conocidos (26.12.14)
 - **USB y MIDI sin probar con la SP real** ni en un móvil: probado con una SP simulada que sigue la especificación de SparkyMK2 (verificada por ellos con el firmware 5.52; la SP del usuario tiene el 5.50).
 - **Android**: el WebView no tiene Web MIDI (allí la SP se usa por USB para proyectos y archivos). Elegir carpeta no existe en Android (ni para abrir proyectos ni para cargar audios): en el gestor de archivos se pueden marcar varios audios a la vez.
 - **Escribir en la SP sin probar con la máquina real**: todo está probado contra la SP simulada que sigue a SparkyMK2 (que sí lo verificó en su SP con el firmware 5.52). La primera vez, probar en un proyecto de prueba. «Guardar en la SP» vuelve a mandar todas las muestras (~2 MB/s).
@@ -90,10 +92,12 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - Roll Set (eventos 0x8D) no se convierte (aviso). Ping-pong de la SP se toca hacia delante o atrás. Time Stretch, BPM Sync, Vinyl, envolvente AHR, Groove y efectos de la SP no se usan.
 - Tono: con Vinyl (lo normal) la SP cambia tono y duración a la vez, igual que la app y Live (Simpler clásico). Con Vinyl apagado la SP cambia solo el tono (y el Time Stretch solo la duración); la app y Live cambian las dos cosas. En pads tocados en cromático, el tono del pad se suma a la tecla (sin confirmar con la SP).
 - **16 VELOCITY**: los 16 valores son los de la SP (vistos en «demo sh»); que el pad 1 sea 127 y el 16 sea 1 sale del orden en que se tocaron allí: sin confirmar en la pantalla de la SP. CHROMATIC: solo la escala cromática (la SP también tiene otras escalas, que no se usan).
+- **REVERSE**: si la muestra acaba en una cola o silencio, al revés empieza por ahí y parece que tarda en sonar (igual en la SP); se arregla moviendo END.
 - `TransposeFine` en Live: ±50 cents (la SP llega a ±100: se recorta al exportar).
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.14** (03-12-2026) — **Grabación en directo sin retraso** (informe del usuario desde el móvil): el sonido sale antes que el trabajo de pantalla (antes, cambiar de pad reconstruía el editor de muestra antes de sonar); la nota se graba en el pulso que se oía (se descuenta el retraso de salida de audio del móvil y lo que tarda en atender el toque, también por MIDI); mientras se graba ya no se redibuja todo con cada nota; «Ajuste grabación (ms)» en ⋯ Más.
 - **26.12.13** (03-12-2026) — **CHROMATIC y 16 VELOCITY** en la app, como en la SP (petición del usuario): selector PADS · CHROMATIC · 16 VELOCITY encima de los pads; tocar en pantalla o por MIDI; ● Grabar también graba lo que se toca en pantalla. Comprobado que un banco con un pad cromático y otros normales se exporta bien a Live (Drum Rack + pista cromática) y a la SP (teclas b3 y velocidades).
 - **26.12.12** (03-12-2026) — **Cargar varios audios a la vez** en pads seguidos (petición del usuario): varios desde el gestor de archivos (también en el móvil), «🗂 Cargar carpeta» (ordenador; también en ☰ → Importar) y arrastrar varios audios o una carpeta encima de un pad o de la app. Orden por nombre (1, 2, 10); avisa antes de sustituir pads con muestra; si no caben, lo dice. Con «Editar en la SP», cada uno se manda a la SP.
 - **26.12.11** (03-12-2026) — **Enviar proyectos a la SP** (petición del usuario): en la ventana de la SP cada hueco dice si está vacío y tiene «⬆ Enviar aquí»: el proyecto abierto en la app, uno de «Mis proyectos», una copia de la SP o un archivo (.zip de la SP, .splive o zip de Ableton hecho con la app). Si el hueco tiene un proyecto, avisa, pide un segundo toque y hace copia de seguridad antes; si algo falla, la vuelve a escribir. La app genera el proyecto de la SP entero (PADCONF, muestras y patrones).
