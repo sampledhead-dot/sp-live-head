@@ -61,32 +61,33 @@
     <div class="transport">
       <button id="btn-play" class="play">▶ Reproducir</button>
       <button id="btn-rec" class="rec" title="Grabar lo que toques en los pads de la SP (MIDI) mientras suena">● Grabar</button>
+      <button id="btn-tmore" class="mob" title="Más ajustes del patrón">⋯ Más</button>
       <label>Tempo <input id="bpm" type="number" min="20" max="300" step="0.1" value="120"></label>
-      <label>Compás <select id="ts"><option>4/4</option><option>3/4</option><option>2/4</option><option>5/4</option><option>6/4</option><option>7/4</option></select></label>
-      <label>Compases <input id="bars" type="number" min="1" max="64" step="1" value="2"></label>
-      <button id="btn-double" title="Repite el contenido y duplica el largo">×2</button>
-      <span class="sep"></span>
-      <label>Rejilla <select id="grid"></select></label>
-      <button id="btn-quant" title="Mueve el inicio de todas las notas del patrón a la rejilla">Cuantizar</button>
-      <label class="swing">Swing <input id="swing" type="range" min="50" max="75" step="1" value="50"><b id="swing-v">50%</b></label>
-      <button id="btn-swing" title="Aplica el swing a las notas del patrón">Aplicar</button>
-      <span class="sep"></span>
-      <button id="tool-draw" class="tool on" title="Clic: crear / mover / alargar notas">✎ Dibujar</button>
-      <button id="tool-erase" class="tool" title="Clic en una nota para borrarla (tecla E)">⌫ Borrar</button>
-      <button id="btn-undo" title="Deshacer (Ctrl/Cmd+Z)">↶</button>
-      <button id="btn-redo" title="Rehacer (Ctrl/Cmd+Mayús+Z)">↷</button>
-      <label class="zoomc">Zoom <input id="zoom" type="range" min="14" max="400" step="1" value="72"></label>
+      <label class="t-more">Compás <select id="ts"><option>4/4</option><option>3/4</option><option>2/4</option><option>5/4</option><option>6/4</option><option>7/4</option></select></label>
+      <label class="t-more">Compases <input id="bars" type="number" min="1" max="64" step="1" value="2"></label>
+      <button id="btn-double" class="t-more" title="Repite el contenido y duplica el largo">×2</button>
+      <span class="sep t-more"></span>
+      <label class="t-roll">Rejilla <select id="grid"></select></label>
+      <button id="btn-quant" class="t-more" title="Mueve el inicio de todas las notas del patrón a la rejilla">Cuantizar</button>
+      <label class="swing t-more">Swing <input id="swing" type="range" min="50" max="75" step="1" value="50"><b id="swing-v">50%</b></label>
+      <button id="btn-swing" class="t-more" title="Aplica el swing a las notas del patrón">Aplicar</button>
+      <span class="sep t-more"></span>
+      <button id="tool-draw" class="tool on t-roll" title="Clic: crear / mover / alargar notas">✎ Dibujar</button>
+      <button id="tool-erase" class="tool t-roll" title="Clic en una nota para borrarla (tecla E)">⌫ Borrar</button>
+      <button id="btn-undo" class="t-roll" title="Deshacer (Ctrl/Cmd+Z)">↶</button>
+      <button id="btn-redo" class="t-roll" title="Rehacer (Ctrl/Cmd+Mayús+Z)">↷</button>
+      <label class="zoomc t-roll">Zoom <input id="zoom" type="range" min="14" max="400" step="1" value="72"></label>
     </div>
 
     <div class="main">
       <aside class="side">
-        <section class="card">
+        <section class="card v-pads">
           <h3><span>Bancos de pads</span><small id="dev-badge" class="badge" hidden></small></h3>
           <div id="pad-tabs" class="banktabs"></div>
           <div id="pad-grid" class="grid4"></div>
           <div id="pad-editor" class="padeditor"></div>
         </section>
-        <section class="card">
+        <section class="card v-pats">
           <h3><span>Patrones</span></h3>
           <div id="pat-tabs" class="banktabs"></div>
           <div id="pat-grid" class="grid4 slots"></div>
@@ -98,7 +99,7 @@
           <div id="pat-info" class="patinfo"></div>
         </section>
       </aside>
-      <main class="center">
+      <main class="center v-roll">
         <div class="trackbar">
           <div id="track-tabs" class="tracktabs"></div>
           <button id="btn-clear-track" class="ghost small" title="Borra todas las notas de esta pista en el patrón">Vaciar pista</button>
@@ -107,6 +108,11 @@
         <p class="keys">Clic en vacío: crear nota · arrastrar: mover · borde derecho: largo · Mayús+clic: selección múltiple · Supr: borrar · Espacio: reproducir · Ctrl/Cmd+rueda: zoom</p>
       </main>
     </div>
+    <nav id="mtabs" class="mtabs" aria-label="Vistas">
+      <button data-v="pads" class="on">▦ Pads</button>
+      <button data-v="pats">▤ Patrones</button>
+      <button data-v="roll">♪ Notas</button>
+    </nav>
   </div>
 
   <footer>

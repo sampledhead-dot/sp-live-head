@@ -519,6 +519,7 @@
         if (pat.isNew) t.classList.add('fresh');
       } else t.appendChild(el('span', 'snt', '+'));
       t.onclick = function () {
+        if (pat && pat === S.pat && U.isMobile()) { U.view('roll'); return; }   // móvil: segundo toque = ver sus notas
         if (pat) selectPattern(pat);
         else { var np = M.newPattern(P, id, S.pat); SPL.modified = true; selectPattern(np); SPL.toast('Patrón ' + id + ' creado (vacío)', 'ok'); }
       };
@@ -705,7 +706,19 @@
   }
 
   // ---------- arranque ----------
+  // ---------- vistas en el móvil: Pads · Patrones · Notas ----------
+  U.isMobile = function () { return window.matchMedia('(max-width: 900px)').matches; };
+  U.view = function (v) {
+    var ed = $('editor'); S.view = v;
+    ed.classList.remove('view-pads', 'view-pats', 'view-roll'); ed.classList.add('view-' + v);
+    Array.prototype.forEach.call(document.querySelectorAll('#mtabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-v') === v); });
+    if (v === 'roll') requestAnimationFrame(function () { SPL.roll.layout(); });
+    $('editor').querySelector('.main').scrollTop = 0;
+  };
   U.init = function () {
+    U.view('pads');
+    Array.prototype.forEach.call(document.querySelectorAll('#mtabs button'), function (b) { b.onclick = function () { U.view(b.getAttribute('data-v')); }; });
+    $('btn-tmore').onclick = function () { var on = $('editor').classList.toggle('tmore'); $('btn-tmore').classList.toggle('on', on); };
     $('ver').textContent = 'v' + SPL.version;
     $('foot-ver').textContent = SPL.app + ' v' + SPL.version;
     SPL.roll.init($('roll-wrap'));

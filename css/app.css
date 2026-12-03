@@ -197,3 +197,28 @@ button.link { background: none; border: 0; padding: 2px 3px; color: var(--accent
 .transport { gap: 8px; }
 @media (max-width: 1650px) { .opt2 { display: none; } }
 .transport input[type=range] { width: 110px; }
+
+/* móvil: una vista cada vez (Pads · Patrones · Notas) con pestañas abajo; ajustes poco usados tras «⋯ Más» */
+.mtabs, .mob { display: none; }
+@media (max-width: 900px) {
+  .mob { display: inline-block; }
+  .mtabs { display: flex; gap: 6px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); }
+  .mtabs button { flex: 1; min-height: 46px; font-weight: 700; font-size: 15px; }
+  .mtabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .transport .t-more { display: none; }
+  #editor.tmore .transport .t-more { display: inline-flex; }
+  #editor.tmore .transport .sep.t-more { display: inline-block; }
+  #btn-tmore.on { border-color: var(--accent); color: var(--accent-hi); }
+  #editor:not(.view-roll) .transport .t-roll { display: none; }
+  .main { overflow: auto; }
+  .side { padding: 8px; }
+  #editor.view-pads .v-pats, #editor.view-pads .v-roll,
+  #editor.view-pats .v-pads, #editor.view-pats .v-roll { display: none; }
+  #editor.view-roll .side { display: none; }
+  #editor.view-roll .main { overflow: hidden; }
+  #editor.view-roll .center { flex: 1; min-height: 0; padding: 8px; }
+  #editor.view-roll .rollwrap { min-height: 0; }
+  .keys { display: none; }
+  footer { padding: 4px 10px; }
+}
+@media (max-width: 900px) { #editor.view-roll .transport .zoomc { display: inline-flex; } }

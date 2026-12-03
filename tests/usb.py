@@ -183,6 +183,8 @@ with sync_playwright() as p:
     check(any(n.endswith("PROJECT_03/PADCONF.BIN") for n in nm) and sum(1 for n in nm if "/SMPL/" in n) >= 20, "copia zip del proyecto (%d archivos, %s)" % (len(nm), dl2.value.suggested_filename))
     pg.click("#modal-body button:has-text('Desconectar')")
     pg.wait_for_function("!SPL.dev.connected()", timeout=10000)
+    try: pg.wait_for_function("__sim.log.includes('c5 3a')", timeout=5000)
+    except Exception: pass
     check(pg.evaluate("__sim.log.includes('c5 3a')"), "al desconectar se envía MKII EXIT (3A)")
     pg.screenshot(path="/tmp/v2_usb.png")
     check(not errs, "sin errores de consola/página: %s" % errs[:3])
