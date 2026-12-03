@@ -78,7 +78,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - **MIDI en la app de Android**: el WebView no trae Web MIDI; allí el seguimiento va por USB.
 - Abrir un proyecto por USB baja las muestras a ~2 MB/s (un proyecto grande tarda).
 - Roll Set (eventos 0x8D) no se convierte (aviso). Ping-pong de la SP se toca hacia delante o atrás. Time Stretch, BPM Sync, Vinyl, envolvente AHR, Groove y efectos de la SP no se usan.
-- Tono: la SP lo guarda como velocidad (campo 16); en la app y en Live (Simpler clásico) cambia la velocidad y la altura a la vez. Sin comprobar si la SP, según el modo (Vinyl, BPM Sync…), mantiene el tiempo. En pads tocados en cromático, el tono del pad se suma a la tecla (sin confirmar con la SP).
+- Tono: con Vinyl (lo normal) la SP cambia tono y duración a la vez, igual que la app y Live (Simpler clásico). Con Vinyl apagado la SP cambia solo el tono (y el Time Stretch solo la duración); la app y Live cambian las dos cosas. En pads tocados en cromático, el tono del pad se suma a la tecla (sin confirmar con la SP).
 - `TransposeFine` en Live: ±50 cents (la SP llega a ±100: se recorta al exportar).
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
