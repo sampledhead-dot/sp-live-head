@@ -406,8 +406,8 @@
       }
       t.onpointerdown = function (e) {
         e.preventDefault();
-        padAction(id, true, null, true);
-        var stop = function () { padAction(id, false, null, true); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
+        padAction(id, true, null, true, e.timeStamp);
+        var stop = function (ev) { padAction(id, false, null, true, ev && ev.timeStamp); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
         window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
       };
       t.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
@@ -756,8 +756,14 @@
     var tile = document.querySelector('#pad-grid .pad[data-id="' + id + '"]');
     if (tile) { tile.classList.remove('hit'); void tile.offsetWidth; tile.classList.add('hit'); setTimeout(function () { tile.classList.remove('hit'); }, 200); }
   }
-  /* Un pad tocado (en pantalla o por MIDI): suena y, si se está grabando y el patrón suena, se escribe la nota */
-  function padAction(id, on, vel, screen) {
+  /* Un pad tocado (en pantalla o por MIDI): suena YA y, si se está grabando y el patrón suena, se escribe la nota en el pulso
+     que se oía al tocar (PL.heardBeat). La pantalla se actualiza después, sin retrasar el sonido. */
+  var recRefresh = null;
+  function recRefreshSoon() {                // mientras se graba no se redibuja todo (solo la rejilla); al parar, sí
+    if (recRefresh) return;
+    recRefresh = setTimeout(function () { recRefresh = null; if (S.rec && SPL.audio.player.playing) recRefreshSoon(); else U.changed(); }, 400);
+  }
+  function padAction(id, on, vel, screen, evTime) {
     var P = S.P; if (!P) return;
     var src = S.padMode !== 'pads' ? P.padById[S.modeSrc] : null;
     var idx = Number(id.slice(1)) - 1, pad, semis = 0, key, k, v = vel || 100;
@@ -765,33 +771,36 @@
     else if (src && S.padMode === 'vel') { pad = src; v = VEL16[idx]; key = src.bank; k = M.padNote(src.index); if (src.chromatic) { key = src.id; k = 60; } }
     else { pad = P.padById[id]; if (pad) { key = M.trackKeyForPad(pad); k = pad.chromatic ? 60 : M.padNote(pad.index); } }
     if (on) {
-      if (!src && (screen || SPL.midi.follow) && S.padId !== id) selectPad(id);
-      if (src) flashTile(id);
-      if (pad) SPL.audio.previewStart(pad, semis, v);
+      if (pad) SPL.audio.previewStart(pad, semis, v);          // primero el sonido
       var PL = SPL.audio.player;
       if (S.rec && PL.playing && pad && S.pat) {
-        var t = PL.position(), g = SPL.edit.gridBeats(S.grid);
+        var heard = PL.heardBeat(evTime), t = heard, g = SPL.edit.gridBeats(S.grid);
         if (SPL.midi.quant && g > 0) t = Math.round(t / g) * g;
         if (t >= S.pat.beats - 1e-6) t = 0;
         var n = { t: t, d: g > 0 ? g : 0.25, v: v, k: k };
         var before = SPL.edit.snapshot(S.pat);
         (S.pat.clips[key] = S.pat.clips[key] || []).push(n);
         SPL.edit.commit(S.pat, before);
-        recHeld[id] = { n: n, start: PL.position() };
-        if (!M.trackByIdx(P, key)) M.tracks(P);
-        U.changed();
+        recHeld[id] = { n: n, start: heard };
+        SPL.modified = true;
+        if (!M.trackByIdx(P, key)) { M.tracks(P); recRefreshSoon(); }
+        SPL.roll.redraw(); recRefreshSoon();
       }
+      requestAnimationFrame(function () {                       // y luego la pantalla
+        if (!src && (screen || SPL.midi.follow) && S.padId !== id) { if (S.rec && PL.playing) { S.padId = id; S.padBank = id[0]; flashTile(id); } else selectPad(id); }
+        else flashTile(id);
+      });
     } else {
       if (pad) SPL.audio.previewStop(pad);
       var h = recHeld[id]; delete recHeld[id];
       if (h && SPL.audio.player.playing) {
-        var len = SPL.audio.player.position() - h.start; if (len < 0) len += S.pat.beats;
+        var len = SPL.audio.player.heardBeat(evTime) - h.start; if (len < 0) len += S.pat.beats;
         h.n.d = Math.max(0.05, Math.min(len, S.pat.beats - h.n.t)); SPL.roll.redraw();
       }
     }
   }
   U.padAction = padAction;
-  function onMidiPad(id, on, vel) { return padAction(id, on, vel, false); }
+  function onMidiPad(id, on, vel, ts) { return padAction(id, on, vel, false, ts); }
   function onMidiPadOld(id, on, vel) {
     var P = S.P; if (!P) return;
     var pad = P.padById[id];
@@ -1019,6 +1028,8 @@
       SPL.toast('Cuantizado a ' + $('grid').selectedOptions[0].textContent + ': ' + cnt + ' nota(s) movida(s)', 'ok');
     };
     $('swing').oninput = function () { S.swing = Number($('swing').value); $('swing-v').textContent = S.swing + '%'; SPL.audio.player.swing = S.swing; SPL.audio.player.swingGrid = swingGrid(); };
+    var ro = $('rec-offset'); ro.value = SPL.audio.player.recOffsetMs || 0;
+    ro.onchange = function () { var v = SPL.clamp(Math.round(Number(ro.value) || 0), -300, 500); ro.value = v; SPL.audio.player.recOffsetMs = v; try { localStorage.setItem('splive.recOffset', String(v)); } catch (e) { } };
     $('btn-swing').onclick = function () {
       if (S.swing <= 50) { SPL.toast('Sube el swing por encima de 50 % para aplicarlo', 'warn'); return; }
       var pct = S.swing, g = swingGrid();

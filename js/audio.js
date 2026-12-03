@@ -156,6 +156,25 @@
     PL.bpm = b;
   };
   PL.beatToTime = function (ab) { return PL.anchorTime + (ab - PL.anchorBeat) * 60 / PL.bpm; };
+  /* Pulso que SE OÍA en el instante perf (performance.now()/timeStamp de un evento): descuenta el retraso de salida
+     del audio (móvil, Bluetooth…) y lo que tardó la app en atender el toque. Para grabar en su sitio lo que se toca. */
+  PL.recOffsetMs = 0;
+  try { PL.recOffsetMs = Number(localStorage.getItem('splive.recOffset')) || 0; } catch (e) { }
+  PL.heardBeat = function (perf) {
+    if (!PL.playing || !ctx) return 0;
+    var now = performance.now(); if (!(perf > 0) || perf > now) perf = now;
+    var ct, ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    if (ts && ts.performanceTime > 0 && ts.contextTime > 0) ct = ts.contextTime + (perf - ts.performanceTime) / 1000;
+    else ct = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - (now - perf) / 1000;
+    ct -= (PL.recOffsetMs || 0) / 1000;
+    var ab = PL.anchorBeat + (ct - PL.anchorTime) * PL.bpm / 60, L = PL.pat.beats;
+    return ((ab % L) + L) % L;
+  };
+  PL.latencyMs = function () {                  // retraso de salida que ve la app (para mostrarlo)
+    if (!ctx) return null; var ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    if (ts && ts.performanceTime > 0) return Math.max(0, Math.round((ctx.currentTime - ts.contextTime) * 1000 + (performance.now() - ts.performanceTime)));
+    return Math.round(((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000);
+  };
   PL.position = function () {
     if (!PL.playing || !ctx) return 0;
     var ab = PL.anchorBeat + (ctx.currentTime - PL.anchorTime) * PL.bpm / 60;

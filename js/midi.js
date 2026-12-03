@@ -57,13 +57,13 @@
     if (MI.input) MI.input.onmidimessage = null;
     MI.input = null;
     MI.inputs().forEach(function (i) { if (i.id === id) MI.input = i; });
-    if (MI.input) { MI.input.onmidimessage = function (e) { MI.handle(e.data); }; try { localStorage.setItem('splive.midiIn', MI.input.name); } catch (e) { } SPL.step('MIDI: entrada ' + MI.input.name); }
+    if (MI.input) { MI.input.onmidimessage = function (e) { MI.handle(e.data, e.timeStamp); }; try { localStorage.setItem('splive.midiIn', MI.input.name); } catch (e) { } SPL.step('MIDI: entrada ' + MI.input.name); }
     if (MI.onList) MI.onList();
   };
   var dup = { k: '', t: 0 };
   MI.log = [];                                         // últimos mensajes recibidos (monitor)
   function hex(d) { return Array.prototype.map.call(d, function (b) { return ('0' + b.toString(16).toUpperCase()).slice(-2); }).join(' '); }
-  MI.handle = function (d) {
+  MI.handle = function (d, ts) {
     var st = d[0] & 0xF0, ch = d[0] & 0x0F;
     if (d[0] !== 0xF8 && d[0] !== 0xFE) { MI.log.push(hex(d)); if (MI.log.length > 12) MI.log.shift(); }
     if (d[0] === 0xFA || d[0] === 0xFB) { if (MI.onTransport) MI.onTransport('start'); return; }
@@ -77,6 +77,6 @@
     var on = st === 0x90 && d[2] > 0;
     MI.lastMsg = (on ? 'Nota ' : 'Suelta ') + d[1] + ' canal ' + (ch + 1) + ' → pad ' + id;
     if (on) held[id] = now; else delete held[id];
-    if (MI.onPad) MI.onPad(id, on, d[2]);
+    if (MI.onPad) MI.onPad(id, on, d[2], ts);
   };
 })();
