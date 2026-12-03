@@ -136,8 +136,7 @@
       pad.reverse = (w2[15] === 1 || w2[15] === 3);
       if (w2[15] >= 2) P.warnings.push('Pad ' + id + ': modo ping-pong de la SP (la app lo toca hacia ' + (w2[15] === 3 ? 'atrás' : 'delante') + ').');
       pad.mute = w2[7] <= 10 ? w2[7] : 0;
-      pad.pitch = Math.max(-12, Math.min(12, w2[13] | 0));
-      pad.fine = Math.max(-100, Math.min(100, w2[14] | 0));
+      var tn = M.pitchFromSp(w2); pad.pitch = tn.pitch; pad.fine = tn.fine;
       var bal = w2[18]; pad.pan = (bal >= 13 && bal <= 115) ? Math.max(-50, Math.min(50, bal - 64)) : 0;
       pad.wav = id + '_' + M.cleanName(pad.name) + '.wav';
       pad.spRaw = w2.slice(0, 25);

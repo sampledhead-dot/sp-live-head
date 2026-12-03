@@ -47,6 +47,16 @@
   /* Disparo como en la SP: GATE y LOOP son interruptores independientes.
      ninguno = ONE SHOT (suena entera) · GATE = mientras se pulsa · GATE+LOOP = en bucle mientras se pulsa ·
      solo LOOP = en bucle hasta volver a pulsar el pad (enganche) */
+  /* Tono del pad en la SP: se guarda como VELOCIDAD en el campo 16 de PADCONF (parámetro 0x76) = 10000·2^(semitonos/12);
+     10000 = tono original, 5000 = −12,00, 12599 = +4,00 (comprobado con proyectos del usuario). Los campos 13 y 14 valen 0
+     en todos los proyectos vistos; si alguna vez traen algo se suman (semitonos y centésimas). */
+  M.pitchFromSp = function (w) {
+    var sp = w[16] >>> 0, st = (sp > 0 && sp < 1000000 ? 12 * Math.log2(sp / 10000) : 0) + ((w[13] | 0) || 0) + ((w[14] | 0) || 0) / 100;
+    st = Math.max(-24, Math.min(24, Math.round(st * 100) / 100));
+    var p = Math.round(st);
+    return { pitch: p, fine: Math.round((st - p) * 100) };
+  };
+  M.spSpeed = function (pad) { return Math.round(10000 * Math.pow(2, ((pad.pitch || 0) + (pad.fine || 0) / 100) / 12)); };
   M.isOneShot = function (p) { return !p.gate && !p.loop; };
   M.isLatch = function (p) { return !!p.loop && !p.gate; };
   M.modeLabel = function (p) { return p.gate && p.loop ? 'GATE + LOOP' : p.gate ? 'GATE' : p.loop ? 'LOOP' : 'ONE SHOT'; };

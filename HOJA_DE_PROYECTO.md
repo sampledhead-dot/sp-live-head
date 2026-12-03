@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.7 (03-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.8 (03-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -37,13 +37,14 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 
 ## Correspondencias
 - **Pads SP ⇄ Live**: pista «Banco X» (Drum Rack); pad p (0–15, pad 1 arriba a la izquierda) ↔ nota 36 + 4·(3 − fila) + columna; ReceivingNote = 128 − nota. Pad cromático: pista Sampler «B01 nombre (cromático)», nota 60 + semitonos.
-- **Ajustes de pad** (campo n de PADCONF = parámetro 0x66+n): 1 Start, 2 End, 11 Loop Top (bytes: 512 + fotograma·2·canales), 3 Level, 4 Gate, 5 Loop (7FFFFFFF), 7 Mute Group, 13 Pitch, 14 Fine, 15 Play Mode (1/3 = al revés), 18 Balance (64 = centro).
+- **Ajustes de pad** (campo n de PADCONF = parámetro 0x66+n): 1 Start, 2 End, 11 Loop Top (bytes: 512 + fotograma·2·canales), 3 Level, 4 Gate, 5 Loop (7FFFFFFF), 7 Mute Group, 15 Play Mode (1/3 = al revés), **16 tono como velocidad = 10000·2^(semitonos/12)** (10000 = original, 5000 = −12,00, 12599 = +4,00; parámetro USB 0x76), 18 Balance (64 = centro). Los campos 13 y 14 (0x73/0x74, que SparkyMK2 llama Pitch/Fine) valen 0 en todos los proyectos vistos: se suman al leer si traen algo, pero la app no los escribe.
 - **En Live**: SampleStart/End, SustainLoop/Start = Loop Top, `VolumeAndPan/Volume` = −12 dB + 20·log10(level/127), `Panorama` = pan/50, `Pitch/TransposeKey`, `TransposeFine` (±50), `BranchInfo/ChokeGroup` = Mute Group, ONE SHOT = PlaybackMode 1, GATE = SustainMode 1, GATE + LOOP = Classic + LoopOn, LOOP sin GATE = Classic + LoopOn con cada par de toques convertido en una nota larga (Live no tiene enganche; si queda un toque suelto, la nota llega al final del clip), REVERSE = Player/Reverse. Al abrir un zip de Live, un bucle se lee como GATE + LOOP.
 - **PTN**: b1 = 0x2F + pad dentro del grupo, b2 & 0x0F = grupo (0 = A–E, 1 = F–J), b3 = tecla cromática (137 = tono original, cero en el pad 5), b4 = velocidad, b6–7 = duración; 480 ppq; compás = ticks / (compases · 480).
 - **USB**: CDC-ACM 0582:02E7, 921600 8N1; memoria interna `/SP404REMOTE//` (`ROLAND/SP-404MKII/PROJECT_NN/…`), tarjeta SD `/` (`IMPORT`, `EXPORT`, `BKUP`). Ver `SP404MK2_conexion_USB_SparkyMK2.md`.
 - **MIDI**: notas 12–91 (canal 1 = A–E, canal 2 = F–J); o = (nota − 12) mod 16, pad = (3 − ⌊o/4⌋)·4 + o mod 4 + 1.
 
 ## Reglas permanentes
+- **Tono del pad = campo 16 (velocidad)**, no el 13/14 (corrección con proyectos del usuario: PROJECT_04 A01–A09 a −12,00 y demo B01 a +4,00 salían a 0). Prueba: `tests/pitch.py`.
 - **Móvil (≤ 900 px)**: una vista cada vez con las pestañas Pads · Patrones · Notas; no apilar todo en una página. En la rejilla, un dedo edita y dos dedos hacen zoom (pellizcar) y desplazan. Es la referencia de la regla común:
 - **Móvil y zoom (regla de todas las apps de Sampled Head, desde 26.12.7)**: toda zona que se pueda ampliar (rejillas, piano roll, formas de onda, secuenciadores…) se amplía pellizcando con dos dedos y se desplaza con dos dedos; un dedo sigue editando. En el móvil (desde 360 px de ancho): una vista cada vez con pestañas grandes abajo, botones de ~44 px, textos de 12 px o más, etiquetas estrechas, lo poco usado tras «⋯ Más» y nada cortado. Probar con tamaños de móvil y gestos de dos dedos. Detalle en la hoja de SH-apps («Móvil y zoom — REGLA»).
 0. **Modos de disparo como en la SP** (corrección del usuario): GATE y LOOP son dos interruptores independientes; con los dos apagados el pad es ONE SHOT, que es lo normal. ONE SHOT suena entero; GATE suena mientras se pulsa; GATE + LOOP suena en bucle mientras se pulsa; LOOP sin GATE suena en bucle hasta que se vuelve a tocar el pad. Al enviar a la SP: flag One Shot (32) solo con los dos apagados.
@@ -64,18 +65,20 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `sampleed.py`: marcadores con el ratón, recortar, normalizar, deshacer, nivel/pan/tono/fin/grupo de silencio en el sonido, mover/intercambiar, cromático, borrar y los ajustes en Live (ida y vuelta).
 - `usb.py`: SP simulada (`tests/sim404.js`) + SHUsb falso: conectar, proyectos, abrir (en vivo y desde PADCONF) = zip, archivos (memoria y SD), enviar/traer pad, copia, MKII EXIT.
 - `midi.py`: reparto de notas, tocar/soltar, duplicados, grabar, Start/Stop.
+- `pitch.py`: tono de los pads leído de la SP (PROJECT_04 del usuario en `/tmp/PROJECT_04_sp.zip` y el demo) y exportado a Live.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Límites conocidos (26.12.7)
+## Límites conocidos (26.12.8)
 - **USB y MIDI sin probar con la SP real** ni en un móvil: probado con una SP simulada que sigue la especificación de SparkyMK2 (verificada por ellos con el firmware 5.52; la SP del usuario tiene el 5.50).
 - **Android**: el WebView no tiene Web MIDI (allí la SP se usa por USB para proyectos y archivos). Elegir carpeta no existe en Android: usar el zip o el USB.
 - Abrir un proyecto por USB baja las muestras a ~2 MB/s (un proyecto grande tarda).
 - Roll Set (eventos 0x8D) no se convierte (aviso). Ping-pong de la SP se toca hacia delante o atrás. Time Stretch, BPM Sync, Vinyl, envolvente AHR, Groove y efectos de la SP no se usan.
-- Tono: en la SP (Vinyl apagado) cambia la altura sin cambiar el tiempo; en la app y en Live (Simpler clásico) cambia la velocidad.
+- Tono: la SP lo guarda como velocidad (campo 16); en la app y en Live (Simpler clásico) cambia la velocidad y la altura a la vez. Sin comprobar si la SP, según el modo (Vinyl, BPM Sync…), mantiene el tiempo. En pads tocados en cromático, el tono del pad se suma a la tecla (sin confirmar con la SP).
 - `TransposeFine` en Live: ±50 cents (la SP llega a ±100: se recorta al exportar).
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.8** (03-12-2026) — **Tono de los pads arreglado**: la SP guarda el PITCH del pad como velocidad en el campo 16 de PADCONF (10000·2^(semitonos/12)); la app leía los campos 13/14, que siempre están a 0, y todos los pads salían a 0. Ahora se lee bien al abrir zip/carpeta y por USB, se envía a la SP como velocidad (0x76) y llega a Live (TransposeKey/Fine). (Informe del usuario: PROJECT_04 A01–A09 a −12,00 y B01 del demo a +4.)
 - **26.12.7** (03-12-2026) — **Rejilla en el móvil**: columna de nombres estrecha (66 px en cromático, 104 px en bancos; 156 px en el ordenador) y **dos dedos** en la rejilla: pellizcar en horizontal = zoom de tiempo, en vertical = alto de las filas, arrastrar = desplazar. Si el primer dedo había creado o movido una nota, se deshace al poner el segundo. (Informe del usuario.)
 - **26.12.6** (03-12-2026) — **Móvil**: en pantallas estrechas se ve una cosa cada vez, con pestañas abajo: **Pads** (bancos, pads y editor de muestra), **Patrones** y **Notas** (rejilla). Tocar otra vez el patrón elegido abre sus notas. Los ajustes poco usados del patrón (compás, compases, ×2, cuantizar, swing) quedan tras «⋯ Más»; las herramientas de la rejilla solo salen en Notas. (Informe del usuario: en Android solo se veían los pads.)
 - **26.12.5** (03-12-2026) — **v2**: modelo propio (`.splive`), editor de muestra como en la SP, cargar audio en pads, SP-404MK2 por USB (proyectos, archivos, enviar/traer pads, copia), MIDI desde la SP, menú ☰ y «Enviar a…» (sh-core 1.8.0), estética e icono de Sampled Head, GATE y LOOP independientes (LOOP sin GATE = enganche hasta el siguiente toque), web en la raíz del repo, publicada en SH-apps (portal, Windows, Mac, Android y apps de todas). Pruebas: 7 archivos, todo OK.

@@ -258,7 +258,7 @@
       if (dev) {
         var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);
         var pan = Number(val(dev, 'VolumeAndPan/Panorama/Manual')); if (isFinite(pan)) pad.pan = Math.round(clamp(pan, -1, 1) * 50);
-        var tk = Number(val(dev, 'Pitch/TransposeKey/Manual')); if (isFinite(tk)) pad.pitch = clamp(Math.round(tk), -12, 12);
+        var tk = Number(val(dev, 'Pitch/TransposeKey/Manual')); if (isFinite(tk)) pad.pitch = clamp(Math.round(tk), -24, 24);
         var tf = Number(val(dev, 'Pitch/TransposeFine/Manual')); if (isFinite(tf)) pad.fine = clamp(Math.round(tf), -100, 100);
         var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
         if (pad.loop && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);

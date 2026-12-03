@@ -156,11 +156,11 @@ with sync_playwright() as p:
     pg.click("#pad-editor button:has-text('Enviar a la SP')")
     pg.wait_for_function("document.getElementById('status').textContent.includes('enviado a la SP')", timeout=30000)
     info = pg.evaluate("""() => { const s = __sim, path = '/SP404REMOTE///' + TP.sp404.smpPath(3, 35), f = s.fs[path];
-      const pr = k => s.params[k + '@35']; return { size: f ? f.length : 0, sr: f ? new DataView(f.buffer).getUint32(8) : 0, level: pr('69'), gate: pr('6a'), loop: pr('6b'), pitch: pr('73'), play: pr('75'), bal: pr('78'), flags: pr('70'),
+      const pr = k => s.params[k + '@35']; return { size: f ? f.length : 0, sr: f ? new DataView(f.buffer).getUint32(8) : 0, level: pr('69'), gate: pr('6a'), loop: pr('6b'), pitch: pr('76'), play: pr('75'), bal: pr('78'), flags: pr('70'),
         name: String.fromCharCode.apply(null, s.pads[35].slice(175, 199)).replace(/\\0.*$/, '').trim() }; }""")
     print("    ", info)
     check(info["size"] > 512 and info["sr"] == 48000, "la muestra llega a la SP como .SMP de 48 kHz en BANK3-04")
-    check(info["level"] == 100 and info["gate"] == 1 and info["loop"] == 0 and info["pitch"] == -3 and info["play"] == 1 and info["bal"] == 74 and info["flags"] == 0, "ajustes del pad enviados (level, gate, pitch, reverse, balance)")
+    check(info["level"] == 100 and info["gate"] == 1 and info["loop"] == 0 and info["pitch"] == 8409 and info["play"] == 1 and info["bal"] == 74 and info["flags"] == 0, "ajustes del pad enviados (level, gate, tono como velocidad 8409 = −3 st, reverse, balance)")
     # traer un pad que solo está en la SP
     pg.evaluate("""() => { const s = __sim, n = 24000, L = new Float32Array(n); for (let i = 0; i < n; i++) L[i] = 0.4 * Math.sin(i / 9);
       const smp = TP.sp404.smpFromFloat(L, L), pad = 16 * 4 + 4; s.fs['/SP404REMOTE///' + TP.sp404.smpPath(3, pad)] = smp;
