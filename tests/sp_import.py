@@ -112,6 +112,24 @@ with sync_playwright() as p:
         check(ok, "el .als guardado por la app pasa el validador independiente %s" % ("" if ok else msg))
         ref = python_ref(folder, "SP404 " + os.path.basename(folder).replace("PROJECT_", ""))
         a = summarize(alsroot(js_zip)[0]); b = summarize(alsroot(ref)[0])
+        # LOOP sin GATE (enganche de la SP): la app convierte cada par de toques en una nota larga; el conversor de Python no.
+        latch = pg.evaluate("SPL.state.P.pads.filter(p => p.loop && !p.gate).map(p => p.chromatic ? [p.id, -1] : ['Banco ' + p.bank, SPL.model.padNote(p.index)])")
+        if latch:
+            print("     pads LOOP sin GATE:", latch)
+            fixed = []
+            for (nm, pads, clips) in b[1]:
+                keys = [k for (t, k) in latch if (nm == t or nm.startswith(t + " "))]
+                nc = []
+                for (si, cname, le, notes) in clips:
+                    L = float(le); keep = [n for n in notes if keys and not (n[0] in keys or -1 in keys)]
+                    lat = sorted([n for n in notes if keys and (n[0] in keys or -1 in keys)], key=lambda n: n[1])
+                    for i in range(0, len(lat), 2):
+                        on = lat[i]; off = lat[i + 1] if i + 1 < len(lat) else None
+                        d = (off[1] if off else L) - on[1]
+                        keep.append((on[0], on[1], round(min(max(d, 0.01), L - on[1]), 3), on[3]))
+                    nc.append((si, cname, le, sorted(keep) if keys else notes))
+                fixed.append((nm, pads, nc))
+            b = (b[0], fixed, b[2])
         check(a[0] == b[0], "escenas iguales al conversor de Python (%d)" % len(a[0]))
         check([t[0] for t in a[1]] == [t[0] for t in b[1]], "mismas pistas: %s" % [t[0] for t in a[1]])
         check([t[1] for t in a[1]] == [t[1] for t in b[1]], "mismos pads y modos (gate/loop/reverse/recorte)")

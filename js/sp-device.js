@@ -91,8 +91,8 @@
   V.padParams = function (pad, ratio, frames) {
     ratio = ratio || 1;
     var s = Math.round(pad.start * ratio), e = Math.min(frames, Math.round(pad.end * ratio)), lt = Math.round(pad.loopTop * ratio);
-    return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.mode === 'gate' ? 1 : 0, loop: pad.mode === 'loop' ? 1 : 0,
-      flags: pad.mode === 'oneshot' ? 32 : 0, playMode: pad.reverse ? 1 : 0, balance: 64 + (pad.pan || 0), pitch: pad.pitch || 0, fine: pad.fine || 0, mute: pad.mute || 0 };
+    return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.gate ? 1 : 0, loop: pad.loop ? 1 : 0,
+      flags: (!pad.gate && !pad.loop) ? 32 : 0, playMode: pad.reverse ? 1 : 0, balance: 64 + (pad.pan || 0), pitch: pad.pitch || 0, fine: pad.fine || 0, mute: pad.mute || 0 };
   };
   /* Envía la muestra y los ajustes de un pad de la app al MISMO pad del proyecto actual de la SP (lo sustituye) */
   V.sendPad = async function (pad, toId, onProg) {
@@ -116,7 +116,7 @@
     pad.name = block.name || id; pad.data = cv.wav; pad.sr = cv.sr; pad.ch = cv.ch; pad.frames = cv.frames;
     pad.start = w[1] ? fr(w[1]) : 0; pad.end = w[2] ? fr(w[2]) : cv.frames; if (!(pad.end > pad.start)) { pad.start = 0; pad.end = cv.frames; }
     pad.loopTop = w[11] ? fr(w[11]) : pad.start; pad.level = w[3] > 0 && w[3] <= 127 ? w[3] : 127;
-    pad.mode = w[5] === 0x7FFFFFFF ? 'loop' : w[4] === 1 ? 'gate' : 'oneshot'; pad.reverse = w[15] === 1 || w[15] === 3;
+    pad.gate = w[4] === 1; pad.loop = w[5] === 0x7FFFFFFF; pad.reverse = w[15] === 1 || w[15] === 3;
     pad.pitch = Math.max(-12, Math.min(12, w[13] | 0)); pad.fine = Math.max(-100, Math.min(100, w[14] | 0)); pad.mute = w[7] <= 10 ? w[7] : 0;
     pad.pan = (w[18] >= 13 && w[18] <= 115) ? Math.max(-50, Math.min(50, w[18] - 64)) : 0;
     pad.wav = id + '_' + M.cleanName(pad.name) + '.wav'; pad.buf = null; pad.revBuf = null; pad.bufErr = null;

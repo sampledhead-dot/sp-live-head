@@ -58,6 +58,11 @@
   function playNote(c, dest, voices, pad, semis, when, durSec, vel, forceHold) {
     var buf = pad.reverse ? pad.revBuf : pad.buf;
     if (!buf) return null;
+    var prev = voices[pad.id];
+    if (pad.loop && !pad.gate && prev && prev.latch && !prev.done) {   // LOOP sin GATE: el segundo toque para el bucle
+      choke(voices, pad.id, when);
+      return null;
+    }
     choke(voices, pad.id, when);
     if (pad.mute) Object.keys(voices).forEach(function (k) { var v = voices[k]; if (v && v.mute === pad.mute && k !== pad.id) choke(voices, k, when); });
     var sr = buf.sampleRate, F = buf.length;
@@ -73,18 +78,18 @@
     g.gain.setValueAtTime(vg, when);
     src.connect(g);
     if (pan) { pan.pan.value = SPL.clamp((pad.pan || 0) / 50, -1, 1); g.connect(pan); pan.connect(dest); } else g.connect(dest);
-    var mode = pad.mode;
-    if (mode === 'loop') { src.loop = true; src.loopStart = ls; src.loopEnd = le; src.start(when, off); }
+    var latch = !!pad.loop && !pad.gate;
+    if (pad.loop) { src.loop = true; src.loopStart = ls; src.loopEnd = le; src.start(when, off); }
     else src.start(when, off, len);
-    if (mode !== 'oneshot' && !forceHold && durSec != null) {
+    if (pad.gate && !forceHold && durSec != null) {
       var endT = when + Math.max(durSec, 0.005);
       g.gain.setValueAtTime(vg, endT);
       g.gain.linearRampToValueAtTime(0, endT + RELEASE);
       src.stop(endT + RELEASE + 0.005);
     }
-    var v = { src: src, g: g, mute: pad.mute || 0, t0: when, rate: rate, sr: sr, from: pad.reverse ? e : s, dir: pad.reverse ? -1 : 1, s: s, e: e, lt: lt, loop: mode === 'loop', rev: !!pad.reverse };
+    var v = { src: src, g: g, mute: pad.mute || 0, t0: when, rate: rate, sr: sr, from: pad.reverse ? e : s, dir: pad.reverse ? -1 : 1, s: s, e: e, lt: lt, loop: !!pad.loop, rev: !!pad.reverse, latch: latch, done: false };
     voices[pad.id] = v;
-    src.onended = function () { if (voices[pad.id] === v) delete voices[pad.id]; try { g.disconnect(); if (pan) pan.disconnect(); } catch (e) { /* nada */ } };
+    src.onended = function () { v.done = true; if (voices[pad.id] === v) delete voices[pad.id]; try { g.disconnect(); if (pan) pan.disconnect(); } catch (e) { /* nada */ } };
     return v;
   }
   AU._playNote = playNote;
@@ -200,17 +205,18 @@
     var lp = Math.max(1, v.e - v.lt), x = (el - span) % lp;
     return v.rev ? v.e - x : v.lt + x;
   };
-  AU.previewStop = function (pad) {
+  AU.previewStop = function (pad, force) {
     var v = prevVoices[pad.id];
     if (!v || !ctx) return;
-    if (pad.mode === 'oneshot') return;     // el one-shot suena entero
+    if (!pad.gate && !force) return;     // ONE SHOT suena entero; LOOP sin GATE sigue hasta el siguiente toque
     try { v.g.gain.cancelScheduledValues(ctx.currentTime); v.g.gain.setTargetAtTime(0, ctx.currentTime, RELEASE / 3); v.src.stop(ctx.currentTime + RELEASE * 2); } catch (e) { /* nada */ }
   };
   AU.previewNote = function (P, T, n) {
     var r = resolve(P, T, n);
     if (!r || !r.pad.buf) return;
     var c = AU.ensure();
-    var dur = r.pad.mode === 'oneshot' ? null : Math.min(Math.max(n.d * 60 / (PL.bpm || 120), 0.05), 0.6);
+    var dur = !r.pad.gate ? (r.pad.loop ? 0.6 : null) : Math.min(Math.max(n.d * 60 / (PL.bpm || 120), 0.05), 0.6);
+    if (r.pad.loop && !r.pad.gate) { var c0 = AU.ensure(); var v0 = playNote(c0, master, prevVoices, Object.assign({}, r.pad, { gate: true }), r.semis, c0.currentTime + 0.005, dur, n.v, false); return; }
     playNote(c, master, prevVoices, r.pad, r.semis, c.currentTime + 0.005, dur, n.v, dur == null);
   };
 

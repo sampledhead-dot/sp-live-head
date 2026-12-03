@@ -36,7 +36,7 @@
     var s = clamp(pad.start | 0, 0, pad.frames - 1), e = clamp(pad.end | 0, s + 1, pad.frames), lt = clamp(pad.loopTop | 0, s, e - 1);
     setv(part, 'SampleStart', s);
     setv(part, 'SampleEnd', e - 1);
-    setv(part, 'SustainLoop/Start', pad.mode === 'loop' ? lt : s); setv(part, 'SustainLoop/End', e - 1);
+    setv(part, 'SustainLoop/Start', pad.loop ? lt : s); setv(part, 'SustainLoop/End', e - 1);
     setv(part, 'ReleaseLoop/Start', s); setv(part, 'ReleaseLoop/End', e - 1);
     return part;
   }
@@ -77,6 +77,25 @@
   // notas limpias para Live: sin duplicados ni solapes en la misma tecla, dentro del clip
   function clean(list, Lb) { return SPL.sp.cleanNotes(list.filter(function (n) { return n.t >= 0 && n.t < Lb - 1e-9; }).map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }), Lb); }
 
+  /* LOOP sin GATE (enganche de la SP): un toque empieza el bucle y el siguiente toque del mismo pad lo para.
+     Live no tiene enganche: cada par de toques pasa a ser una nota larga (la última, si queda abierta, hasta el final del clip). */
+  function latchToNotes(P, T, list, Lb) {
+    var byPad = {}, out = [];
+    list.forEach(function (n) {
+      var pad = T.kind === 'chrom' ? P.padById[T.padId] : P.padById[M.padLabel(T.bank, M.padIndexFromNote(n.k))];
+      if (pad && pad.loop && !pad.gate) (byPad[pad.id] = byPad[pad.id] || []).push(n); else out.push(n);
+    });
+    Object.keys(byPad).forEach(function (id) {
+      var a = byPad[id].slice().sort(function (x, y) { return x.t - y.t; });
+      for (var i = 0; i < a.length; i += 2) {
+        var on = a[i], off = a[i + 1];
+        out.push({ t: on.t, d: Math.max(0.01, (off ? off.t : Lb) - on.t), v: on.v, k: on.k });
+      }
+    });
+    return out;
+  }
+  L.latchToNotes = latchToNotes;
+
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
   L.exportZip = async function (P, opts) {
     opts = opts || {};
@@ -114,8 +133,9 @@
           var sim = desc(br, 'OriginalSimpler');
           setTone(sim, p);
           if (p.reverse) setv(sim, 'Player/Reverse/Manual', 'true');
-          if (p.mode === 'gate') setv(sim, 'VolumeAndPan/OneShotEnvelope/SustainMode/Manual', '1');
-          if (p.mode === 'loop') {
+          // ONE SHOT = One-Shot · GATE = One-Shot que corta al soltar · LOOP (con o sin GATE) = Classic con bucle
+          if (p.gate && !p.loop) setv(sim, 'VolumeAndPan/OneShotEnvelope/SustainMode/Manual', '1');
+          if (p.loop) {
             setv(sim, 'Globals/PlaybackMode', '0');
             setv(sim, 'Player/LoopModulators/LoopOn/Manual', 'true');
             setv(sim, 'VolumeAndPan/Envelope/ReleaseTime/Manual', '50.0000038');
@@ -133,7 +153,7 @@
         setv(part, 'RootKey', 60);
         setTone(ms, p);
         if (p.reverse) setv(ms, 'Player/Reverse/Manual', 'true');
-        if (p.mode === 'loop') setv(ms, 'Player/LoopModulators/LoopOn/Manual', 'true');
+        if (p.loop) setv(ms, 'Player/LoopModulators/LoopOn/Manual', 'true');
         nm = p.id + ' ' + String(p.name || '').replace(/"/g, '').trim().slice(0, 24) + ' (cromático)';
       }
       setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', color);
@@ -147,10 +167,10 @@
       var sl = sub(tr, 'DeviceChain/MainSequencer/ClipSlotList');
       kids(sl).forEach(function (c) { sl.removeChild(c); });
       pat.forEach(function (p, si) {
-        var Lb = p.beats, notes = clean(p.clips[T.idx] || [], Lb);
+        var Lb = p.beats, notes = clean(latchToNotes(P, T, p.clips[T.idx] || [], Lb), Lb);
         if (T.kind === 'chrom') {
           var pd = P.padById[T.padId];
-          if (pd.mode === 'oneshot') {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)
+          if (!pd.gate && !pd.loop) {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)
             var sec = (pd.end - pd.start) / pd.sr;
             notes = notes.map(function (n) { var d = sec * p.bpm / 60 / Math.pow(2, (n.k - 60 + pd.pitch + pd.fine / 100) / 12); return { t: n.t, d: Math.max(0.01, Math.min(d, Lb - n.t)), v: n.v, k: n.k }; });
           }
@@ -233,7 +253,7 @@
       pad.start = clamp(Math.round(op.sample.start * ratio), 0, pad.frames - 1);
       pad.end = clamp(Math.round((op.sample.end + 1) * ratio), pad.start + 1, pad.frames);
       pad.loopTop = pad.start;
-      pad.mode = op.mode; pad.reverse = op.reverse; pad.chromatic = !!op.chromatic;
+      pad.gate = !!op.gate; pad.loop = !!op.loop; pad.reverse = op.reverse; pad.chromatic = !!op.chromatic;
       var dev = op.simpler || op.chromNode;
       if (dev) {
         var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);
@@ -241,7 +261,7 @@
         var tk = Number(val(dev, 'Pitch/TransposeKey/Manual')); if (isFinite(tk)) pad.pitch = clamp(Math.round(tk), -12, 12);
         var tf = Number(val(dev, 'Pitch/TransposeFine/Manual')); if (isFinite(tf)) pad.fine = clamp(Math.round(tf), -100, 100);
         var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
-        if (pad.mode === 'loop' && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);
+        if (pad.loop && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);
       }
       if (op.branch) { var ch = Number(val(op.branch, 'BranchInfo/ChokeGroup')); if (ch > 0 && ch <= 10) pad.mute = ch; }
       pad.wav = op.id + '_' + M.cleanName(pad.name) + '.wav';

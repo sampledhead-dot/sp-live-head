@@ -152,7 +152,7 @@ with sync_playwright() as p:
     print("== Enviar y traer pads ==")
     pg.evaluate("SPL.ui.selectPad('C04')")
     pg.wait_for_selector("#pad-editor button:has-text('Enviar a la SP')")
-    pg.evaluate("""() => { const p = SPL.state.P.padById['C04']; p.level = 100; p.pitch = -3; p.pan = 10; p.mode = 'gate'; p.reverse = true; }""")
+    pg.evaluate("""() => { const p = SPL.state.P.padById['C04']; p.level = 100; p.pitch = -3; p.pan = 10; p.gate = true; p.loop = false; p.reverse = true; }""")
     pg.click("#pad-editor button:has-text('Enviar a la SP')")
     pg.wait_for_function("document.getElementById('status').textContent.includes('enviado a la SP')", timeout=30000)
     info = pg.evaluate("""() => { const s = __sim, path = '/SP404REMOTE///' + TP.sp404.smpPath(3, 35), f = s.fs[path];
@@ -165,13 +165,13 @@ with sync_playwright() as p:
     pg.evaluate("""() => { const s = __sim, n = 24000, L = new Float32Array(n); for (let i = 0; i < n; i++) L[i] = 0.4 * Math.sin(i / 9);
       const smp = TP.sp404.smpFromFloat(L, L), pad = 16 * 4 + 4; s.fs['/SP404REMOTE///' + TP.sp404.smpPath(3, pad)] = smp;
       const dv = new DataView(s.pads[pad].buffer); dv.setUint32(3, smp.length, true); dv.setUint32(7, 512, true); dv.setUint32(11, 512 + 12000 * 4, true);
-      dv.setUint32(3 + 3 * 4, 90, true); dv.setUint32(3 + 5 * 4, 0x7FFFFFFF, true); 'SINE'.split('').forEach((c, i) => s.pads[pad][175 + i] = c.charCodeAt(0)); }""")
+      dv.setUint32(3 + 3 * 4, 90, true); dv.setUint32(3 + 4 * 4, 0, true); dv.setUint32(3 + 5 * 4, 0x7FFFFFFF, true); 'SINE'.split('').forEach((c, i) => s.pads[pad][175 + i] = c.charCodeAt(0)); }""")
     pg.evaluate("SPL.ui.selectPad('E05')")
     pg.wait_for_selector("#pad-editor button:has-text('Traer de la SP')")
     pg.click("#pad-editor button:has-text('Traer de la SP')")
     pg.wait_for_function("SPL.state.P.padById['E05'] && SPL.state.P.padById['E05'].buf", timeout=20000)
-    e5 = pg.evaluate("(() => { const p = SPL.state.P.padById['E05']; return [p.name, p.frames, p.end, p.level, p.mode]; })()")
-    check(e5 == ["SINE", 24000, 12000, 90, "loop"], "traer un pad de la SP con su muestra y ajustes: %s" % e5)
+    e5 = pg.evaluate("(() => { const p = SPL.state.P.padById['E05']; return [p.name, p.frames, p.end, p.level, p.gate, p.loop]; })()")
+    check(e5 == ["SINE", 24000, 12000, 90, False, True], "traer un pad de la SP con su muestra y ajustes: %s" % e5)
 
     print("== Copia del proyecto ==")
     pg.click("#btn-usb")

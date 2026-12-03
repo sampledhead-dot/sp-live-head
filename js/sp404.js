@@ -132,7 +132,7 @@
       pad.end = w2[2] ? fr(w2[2]) : cv.frames; if (!(pad.end > pad.start)) { pad.start = 0; pad.end = cv.frames; }
       pad.loopTop = w2[11] ? fr(w2[11]) : pad.start;
       pad.level = w2[3] > 0 && w2[3] <= 127 ? w2[3] : 127;
-      pad.mode = w2[5] === 0x7FFFFFFF ? 'loop' : w2[4] === 1 ? 'gate' : 'oneshot';
+      pad.gate = w2[4] === 1; pad.loop = w2[5] === 0x7FFFFFFF;
       pad.reverse = (w2[15] === 1 || w2[15] === 3);
       if (w2[15] >= 2) P.warnings.push('Pad ' + id + ': modo ping-pong de la SP (la app lo toca hacia ' + (w2[15] === 3 ? 'atrás' : 'delante') + ').');
       pad.mute = w2[7] <= 10 ? w2[7] : 0;

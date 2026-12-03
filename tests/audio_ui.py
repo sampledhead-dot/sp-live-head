@@ -41,14 +41,14 @@ with sync_playwright() as p:
       const note = (pad) => SPL.model.padNote(pad.index);
       const A13 = P.padById['A13'], C04 = P.padById['C04'], C16 = P.padById['C16'], B01 = P.padById['B01'];
       // gate vs one-shot (A13: 0.83 s de muestra; nota de 0.05 negras = 0.04 s)
-      const g = (mode) => { A13.mode = mode; return mk({A: [{t: 0, d: 0.05, v: 127, k: note(A13)}], C: [], B01: []}); };
+      const g = (mode) => { A13.gate = mode === 'gate'; A13.loop = false; return mk({A: [{t: 0, d: 0.05, v: 127, k: note(A13)}], C: [], B01: []}); };
       const gate = await SPL.audio.renderPattern(P, g('gate'), 1, 1.5);
       const shot = await SPL.audio.renderPattern(P, g('oneshot'), 1, 1.5);
       out.gate = {late: energy(gate, 0.15, 1.5), early: energy(gate, 0, 0.04)};
       out.shot = {late: energy(shot, 0.15, 1.5), early: energy(shot, 0, 0.04)};
       // reverse: energía del principio vs final de la muestra
       const sec = C04.buf.duration;
-      const rv = (rev) => { C04.reverse = rev; C04.mode = 'oneshot'; return mk({A: [], C: [{t: 0, d: 0.5, v: 127, k: note(C04)}], B01: []}); };
+      const rv = (rev) => { C04.reverse = rev; C04.gate = false; C04.loop = false; return mk({A: [], C: [{t: 0, d: 0.5, v: 127, k: note(C04)}], B01: []}); };
       const fw = await SPL.audio.renderPattern(P, rv(false), 1, 1, true), bw = await SPL.audio.renderPattern(P, rv(true), 1, 1, true);
       const n = Math.round(sec * fw.sampleRate), a = fw.getChannelData(0), b = bw.getChannelData(0);
       let ab = 0, aa = 0, bb = 0, same = 0;
@@ -56,14 +56,20 @@ with sync_playwright() as p:
       out.rev = {sec, corr: ab / Math.sqrt(aa * bb), corrSame: same / Math.sqrt(aa * bb)};
       C04.reverse = false;
       // loop: C16 con nota larga suena más que su muestra
-      C16.reverse = false; C16.mode = 'loop';
+      C16.reverse = false; C16.gate = true; C16.loop = true;
       const lp = await SPL.audio.renderPattern(P, mk({A: [], C: [{t: 0, d: 4, v: 127, k: note(C16)}], B01: []}), 1, 0.5);
       out.loop = {sample: C16.buf.duration, stats: stats(lp), dur: 4 * 60 / 75};
-      C16.mode = 'gate';
+      C16.gate = true; C16.loop = false;
       const gt = await SPL.audio.renderPattern(P, mk({A: [], C: [{t: 0, d: 4, v: 127, k: note(C16)}], B01: []}), 1, 0.5);
       out.gateLong = {stats: stats(gt)};
       // cromático: una octava arriba dura la mitad (one-shot)
-      B01.mode = 'oneshot'; B01.reverse = false;
+      // LOOP sin GATE (enganche): un toque arranca el bucle y el siguiente lo para
+      C16.gate = false; C16.loop = true;
+      const lt2 = await SPL.audio.renderPattern(P, mk({A: [], C: [{t: 0, d: 0.05, v: 127, k: note(C16)}, {t: 2, d: 0.05, v: 127, k: note(C16)}], B01: []}), 1, 0.5);
+      const lt1 = await SPL.audio.renderPattern(P, mk({A: [], C: [{t: 0, d: 0.05, v: 127, k: note(C16)}], B01: []}), 1, 1.0);
+      out.latch = {two: stats(lt2).last, one: stats(lt1).last, stopAt: 2 * 60 / 75, len1: lt1.duration};
+      C16.gate = true; C16.loop = false;
+      B01.gate = false; B01.loop = false; B01.reverse = false;
       const c0 = await SPL.audio.renderPattern(P, mk({A: [], C: [], B01: [{t: 0, d: 4, v: 127, k: 60}]}), 1, 0.5);
       const c12 = await SPL.audio.renderPattern(P, mk({A: [], C: [], B01: [{t: 0, d: 4, v: 127, k: 72}]}), 1, 0.5);
       out.chrom = {a: stats(c0), b: stats(c12), sample: B01.buf.duration};
@@ -76,6 +82,9 @@ with sync_playwright() as p:
     check(r["corr"] > 0.99 and r["corrSame"] < 0.9, "REVERSE: el render es la muestra al revés (correlación invertida %.3f, directa %.3f)" % (r["corr"], r["corrSame"]))
     check(R["loop"]["stats"]["last"] > R["loop"]["sample"] * 3 and R["loop"]["stats"]["last"] > R["loop"]["dur"] * 0.9, "LOOP sigue sonando mientras dura la nota (%.2f s, muestra %.2f s, nota %.2f s)" % (R["loop"]["stats"]["last"], R["loop"]["sample"], R["loop"]["dur"]))
     check(R["gateLong"]["stats"]["last"] <= R["loop"]["sample"] + 0.1, "sin loop (gate) la muestra termina en su duración (%.2f s)" % R["gateLong"]["stats"]["last"])
+    la = R["latch"]
+    check(abs(la["two"] - la["stopAt"]) < 0.06, "LOOP sin GATE: el segundo toque para el bucle (%.2f s, esperado %.2f s)" % (la["two"], la["stopAt"]))
+    check(la["one"] > la["len1"] - 0.05, "LOOP sin GATE con un solo toque sigue sonando hasta el final (%.2f s de %.2f s)" % (la["one"], la["len1"]))
     ca, cb = R["chrom"]["a"], R["chrom"]["b"]
     check(0.4 < (cb["last"] / ca["last"]) < 0.6, "cromático +12 semitonos dura la mitad (%.2f s → %.2f s)" % (ca["last"], cb["last"]))
 
@@ -145,8 +154,8 @@ with sync_playwright() as p:
     pg.dispatch_event("body", "pointerup")
     pg.click("#pad-editor .seg button:nth-child(3)")           # LOOP
     pg.check("#pad-editor .ed-checks input >> nth=0")
-    flags = pg.evaluate("() => [SPL.state.P.padById['C01'].mode, SPL.state.P.padById['C01'].reverse, SPL.modified]")
-    check(flags == ["loop", True, True], "el inspector cambia C01 a LOOP + REVERSE %s" % flags)
+    flags = pg.evaluate("() => [SPL.state.P.padById['C01'].loop, SPL.state.P.padById['C01'].reverse, SPL.modified]")
+    check(flags == [True, True, True], "el editor enciende LOOP y REVERSE en C01 %s" % flags)
     # reproducir
     pg.click("#btn-play")
     pg.wait_for_timeout(900)

@@ -2,7 +2,7 @@
  *
  *  P = { v:2, name, origin, pads:[Pad], padById:{}, patterns:[Pattern], tracks:[Track], warnings:[] }
  *  Pad = { id:'A13', bank:'A', index:12, name, wav:'A13_nombre.wav', data:Uint8Array (WAV 16 bit), sr, ch, frames,
- *          start, end, loopTop (fotogramas; end exclusivo), mode:'oneshot'|'gate'|'loop', reverse, level 0–127, pan −50…50,
+ *          start, end, loopTop (fotogramas; end exclusivo), gate, loop (interruptores de la SP: ninguno = ONE SHOT, por defecto), reverse, level 0–127, pan −50…50,
  *          pitch −12…12, fine −100…100, mute 0–10 (grupo de silencio), chromatic (se toca en una pista cromática) }
  *  Pattern = { id:'A02', bpm, tsNum, tsDen, beats, clips:{ claveDePista: [{t,d,v,k}] } }
  *  Track (derivada) = { idx:'A' (banco, Drum Rack) | 'B01' (pad cromático), kind:'drum'|'chrom', bank, padId, name, css }
@@ -32,7 +32,7 @@
   M.newPad = function (P, id) {
     var bank = id[0], index = Number(id.slice(1)) - 1;
     var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
-      start: 0, end: 0, loopTop: 0, mode: 'oneshot', reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
       buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -44,6 +44,13 @@
     P.pads = P.pads.filter(function (p) { return p !== pad; });
   };
   M.hasSound = function (pad) { return !!(pad && pad.data && pad.frames > 0); };
+  /* Disparo como en la SP: GATE y LOOP son interruptores independientes.
+     ninguno = ONE SHOT (suena entera) · GATE = mientras se pulsa · GATE+LOOP = en bucle mientras se pulsa ·
+     solo LOOP = en bucle hasta volver a pulsar el pad (enganche) */
+  M.isOneShot = function (p) { return !p.gate && !p.loop; };
+  M.isLatch = function (p) { return !!p.loop && !p.gate; };
+  M.modeLabel = function (p) { return p.gate && p.loop ? 'GATE + LOOP' : p.gate ? 'GATE' : p.loop ? 'LOOP' : 'ONE SHOT'; };
+  M.modeLetter = function (p) { return p.gate && p.loop ? 'GL' : p.gate ? 'G' : p.loop ? 'L' : 'O'; };
 
   // ---------- pistas derivadas ----------
   M.trackKeyForPad = function (pad) { return pad.chromatic ? pad.id : pad.bank; };
@@ -212,7 +219,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'mode', 'reverse', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
   M.toJSON = function (P) {
     return {
       app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
@@ -238,6 +245,7 @@
     for (var i = 0; i < (j.pads || []).length; i++) {
       var q = j.pads[i], pad = M.newPad(P, q.id);
       PADKEYS.forEach(function (k) { if (q[k] !== undefined) pad[k] = q[k]; });
+      if (q.mode && q.gate === undefined) { pad.gate = q.mode === 'gate'; pad.loop = q.mode === 'loop'; }   // primeros .splive de prueba
       var f = zip.file('samples/' + q.wav);
       if (f) pad.data = await f.async('uint8array'); else { pad.bufErr = 'Falta ' + q.wav; P.warnings.push('Falta la muestra ' + q.wav + ' del pad ' + q.id); }
     }

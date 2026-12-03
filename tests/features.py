@@ -34,7 +34,7 @@ with sync_playwright() as p:
     check(n_pats == 9, "proyecto de la SP con 9 patrones abierto")
     # una edición reconocible: nota nueva en A03 pista 0 y pad C01 en LOOP
     pg.evaluate("""() => { const P = SPL.state.P, pat = P.patterns.find(p => p.id === 'A03'); SPL.state.pat = pat;
-      pat.clips['A'].push({t: 7.5, d: 0.25, v: 99, k: 40}); P.padById['C01'].mode = 'loop'; P.padById['C01'].dirty = true; SPL.modified = true; }""")
+      pat.clips['A'].push({t: 7.5, d: 0.25, v: 99, k: 40}); P.padById['C01'].loop = true; SPL.modified = true; }""")
     pg.click("#btn-lib")
     check(pg.is_visible("#modal"), "«Mis proyectos» abre la ventana")
     pg.fill("#modal-body input[type=text]", "Prueba demo")
@@ -55,9 +55,9 @@ with sync_playwright() as p:
     pg2.wait_for_selector(".projitem", timeout=10000)
     pg2.click(".projitem button:has-text('Abrir')")
     pg2.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-    d = pg2.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.name, P.patterns.length, P.padById['C01'].mode, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6 && n.v === 99), P.pads.filter(p => p.bufErr).length]; }""")
+    d = pg2.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.name, P.patterns.length, P.padById['C01'].loop, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6 && n.v === 99), P.pads.filter(p => p.bufErr).length]; }""")
     check(d[0] == "Prueba demo" and d[1] == 9, "reabrir desde la biblioteca: nombre y 9 patrones %s" % d[:2])
-    check(d[2] == "loop" and d[3] is True, "se conservan las ediciones (nota nueva y C01 en LOOP)")
+    check(d[2] is True and d[3] is True, "se conservan las ediciones (nota nueva y C01 en LOOP)")
     check(d[4] == 0, "las muestras suenan tras reabrir")
 
     print("== Exportar audio ==")
@@ -136,8 +136,8 @@ with sync_playwright() as p:
     open("/tmp/reabrir.splive", "wb").write(sp)
     pg3.set_input_files("#file", "/tmp/reabrir.splive")
     pg3.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-    same = pg3.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.patterns.length, P.padById['C01'].mode, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6), P.pads.filter(p => p.buf).length]; }""")
-    check(same == [9, "loop", True, 20], "abrir el .splive descargado recupera todo %s" % same)
+    same = pg3.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.patterns.length, P.padById['C01'].loop, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6), P.pads.filter(p => p.buf).length]; }""")
+    check(same == [9, True, True, 20], "abrir el .splive descargado recupera todo %s" % same)
     # proyecto nuevo + cargar un audio en un pad (WAV generado)
     import struct, math
     sr = 44100; n = sr // 2

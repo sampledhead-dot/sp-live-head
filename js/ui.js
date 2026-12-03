@@ -334,7 +334,7 @@
       box.appendChild(t);
     });
   }
-  function modeLetter(p) { return (p.mode === 'loop' ? 'L' : p.mode === 'gate' ? 'G' : 'O') + (p.reverse ? ' R' : ''); }
+  function modeLetter(p) { return M.modeLetter(p) + (p.reverse ? ' R' : ''); }
   function renderPadGrid() {
     var box = $('pad-grid'); box.innerHTML = '';
     var P = S.P; if (!P) return;
@@ -345,7 +345,7 @@
       t.appendChild(el('span', 'pn', String(i + 1)));
       if (pad) {
         t.appendChild(el('span', 'pname', pad.name || id));
-        t.appendChild(el('span', 'pm' + (pad.mode === 'loop' ? ' lp' : pad.mode === 'gate' ? ' gt' : ''), modeLetter(pad)));
+        t.appendChild(el('span', 'pm' + (pad.loop ? ' lp' : pad.gate ? ' gt' : ''), modeLetter(pad)));
         if (pad.chromatic) t.appendChild(el('span', 'pc', 'cromático'));
         if (pad.bufErr) t.classList.add('bad');
         if (S.pat && padHasNotes(pad, S.pat)) t.appendChild(el('span', 'pdot'));

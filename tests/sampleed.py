@@ -63,7 +63,7 @@ with sync_playwright() as p:
       const P = SPL.state.P, pad = P.padById['C04'], k = SPL.model.padNote(pad.index), mk = n => ({ id: 'ZZ1', bpm: 60, tsNum: 4, tsDen: 4, beats: 8, clips: { C: n } });
       const one = [{ t: 0, d: 4, v: 127, k }], rms = (ab, ch) => { const d = ab.getChannelData(ch); let e = 0; for (const x of d) e += x * x; return Math.sqrt(e / d.length); };
       const len = ab => { const d = ab.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.003) last = i; return last / ab.sampleRate; };
-      Object.assign(pad, { mode: 'oneshot', reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, start: 0, end: pad.frames });
+      Object.assign(pad, { gate: false, loop: false, reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, start: 0, end: pad.frames });
       const base = await SPL.audio.renderPattern(P, mk(one), 1, 0.5, true);
       pad.level = 64; const half = await SPL.audio.renderPattern(P, mk(one), 1, 0.5, true); pad.level = 127;
       pad.pan = -50; const left = await SPL.audio.renderPattern(P, mk(one), 1, 0.5, true); pad.pan = 0;
@@ -71,7 +71,7 @@ with sync_playwright() as p:
       pad.end = Math.floor(pad.frames / 2); const cut = await SPL.audio.renderPattern(P, mk(one), 1, 0.5, true); pad.end = pad.frames;
       // grupo de silencio: C05 corta a C04 si están en el mismo grupo
       const p5 = P.padById['C05'], k5 = SPL.model.padNote(p5.index), two = [{ t: 0, d: 4, v: 127, k }, { t: 0.05, d: 4, v: 1, k: k5 }];
-      Object.assign(p5, { mode: 'oneshot', level: 1 });
+      Object.assign(p5, { gate: false, loop: false, level: 1 });
       const free = await SPL.audio.renderPattern(P, mk(two), 1, 0.5, true);
       pad.mute = 3; p5.mute = 3; const choked = await SPL.audio.renderPattern(P, mk(two), 1, 0.5, true); pad.mute = 0; p5.mute = 0; p5.level = 127;
       return { sec: pad.frames / pad.sr, base: [rms(base, 0), rms(base, 1), len(base)], half: rms(half, 0), left: [rms(left, 0), rms(left, 1)], oct: len(oct), cut: len(cut), free: len(free), choked: len(choked) };
@@ -110,7 +110,7 @@ with sync_playwright() as p:
 
     print("== Los ajustes viajan a Live 12 y vuelven ==")
     pg.evaluate("""() => { const P = SPL.state.P, a = P.padById['C03'], b = P.padById['B01'];
-      Object.assign(a, { level: 90, pan: -20, pitch: 5, fine: 30, mute: 2, mode: 'loop', start: 1000, end: a.frames - 500, loopTop: 4000, reverse: true });
+      Object.assign(a, { level: 90, pan: -20, pitch: 5, fine: 30, mute: 2, gate: true, loop: true, start: 1000, end: a.frames - 500, loopTop: 4000, reverse: true });
       Object.assign(b, { level: 110, pan: 25, pitch: -2, fine: -40 }); }""")
     out = pg.evaluate("""async () => { const r = await SPL.live.exportZip(SPL.state.P); const b = new Uint8Array(await r.blob.arrayBuffer());
       let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }""")
@@ -133,8 +133,8 @@ with sync_playwright() as p:
     pg2 = ctx.new_page(); pg2.goto("file://" + ROOT)
     pg2.set_input_files("#file", "/tmp/vuelta.zip")
     pg2.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-    a2 = pg2.evaluate("(() => { const a = SPL.state.P.padById['C03'], b = SPL.state.P.padById['B01']; return [a.level, a.pan, a.pitch, a.fine, a.mute, a.mode, a.start, a.loopTop, a.reverse, b.level, b.pan, b.pitch, b.fine, b.chromatic]; })()")
-    check(a2 == [90, -20, 5, 30, 2, "loop", 1000, 4000, True, 110, 25, -2, -40, True], "al volver a abrir el zip de Live, los ajustes son los mismos %s" % a2)
+    a2 = pg2.evaluate("(() => { const a = SPL.state.P.padById['C03'], b = SPL.state.P.padById['B01']; return [a.level, a.pan, a.pitch, a.fine, a.mute, a.gate && a.loop, a.start, a.loopTop, a.reverse, b.level, b.pan, b.pitch, b.fine, b.chromatic]; })()")
+    check(a2 == [90, -20, 5, 30, 2, True, 1000, 4000, True, 110, 25, -2, -40, True], "al volver a abrir el zip de Live, los ajustes son los mismos %s" % a2)
     n1 = pg.evaluate("SPL.edit.countNotes ? SPL.state.P.patterns.map(p => SPL.edit.countNotes(p)) : []")
     n2 = pg2.evaluate("SPL.state.P.patterns.map(p => SPL.edit.countNotes(p))")
     check(n1 == n2, "mismas notas por patrón tras la ida y vuelta %s" % n2)

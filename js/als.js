@@ -110,14 +110,15 @@
     var n = simplerOrSampler;
     var loop = val(n, 'Player/LoopModulators/LoopOn/Manual') === 'true';
     var rev = val(n, 'Player/Reverse/Manual') === 'true';
-    var mode;
-    if (loop) mode = 'loop';
+    // Live no tiene el enganche de la SP (LOOP sin GATE): un bucle en Live es GATE + LOOP (suena mientras dura la nota)
+    var gate;
+    if (loop) gate = true;
     else if (n.tagName === 'OriginalSimpler') {
       var pm = val(n, 'Globals/PlaybackMode');
       var sus = val(n, 'VolumeAndPan/OneShotEnvelope/SustainMode/Manual');
-      mode = (pm === '1' && String(sus) === '0') ? 'oneshot' : 'gate';
-    } else mode = 'gate';
-    return { mode: mode, reverse: rev };
+      gate = !(pm === '1' && String(sus) === '0');
+    } else gate = true;
+    return { gate: gate, loop: loop, reverse: rev };
   }
 
   function readSample(node) {
@@ -181,7 +182,7 @@
           var pad = P.padById[id] || newPad(P, id, bank, pi);
           pad.name = (m ? m[3] : bname) || id;
           pad.simpler = simp; pad.branch = br; pad.sample = readSample(simp);
-          pad.mode = md.mode; pad.reverse = md.reverse;
+          pad.gate = md.gate; pad.loop = md.loop; pad.reverse = md.reverse;
         });
       } else if (ms) {
         T.kind = 'chrom';
@@ -196,7 +197,7 @@
         cpad.chromNode = ms; cpad.chromTrack = T;
         if (!cpad.name) cpad.name = mm[3].replace(/\s*\(crom[aá]tico\)\s*$/i, '') || cid;
         if (!cpad.sample) cpad.sample = readSample(ms);
-        if (!cpad.simpler) { cpad.mode = md2.mode; cpad.reverse = md2.reverse; }
+        if (!cpad.simpler) { cpad.gate = md2.gate; cpad.loop = md2.loop; cpad.reverse = md2.reverse; }
         cpad.chromatic = true;
       } else {
         P.warnings.push('La pista «' + name + '» no es un Drum Rack ni un Sampler: se conserva sin editar.');
@@ -263,7 +264,7 @@
 
   function newPad(P, id, bank, idx) {
     var pad = { id: id, bank: bank, index: idx, name: '', sample: null, simpler: null, branch: null, chromNode: null, chromTrack: null,
-      chromatic: false, mode: 'oneshot', reverse: false, dirty: false, buf: null, revBuf: null, bufErr: null };
+      chromatic: false, gate: false, loop: false, reverse: false, dirty: false, buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     return pad;
   }

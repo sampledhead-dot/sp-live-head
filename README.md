@@ -1,7 +1,7 @@
 # SP Live Head
 
 App de **Sampled Head** para los proyectos de la **Roland SP-404MK2**: ábrelos desde la tarjeta (carpeta o zip) o
-**directamente por USB** (también en Android), edita pads y patrones como en la SP (inicio/fin, ONE SHOT · GATE · LOOP,
+**directamente por USB** (también en Android), edita pads y patrones como en la SP (inicio/fin, ONE SHOT, GATE y LOOP,
 REVERSE, nivel, panorama, tono, grupo de silencio, recortar, normalizar…), gestiona los archivos de la SP, toca con sus pads
 por MIDI, guarda en la app y exporta escenas a WAV/MP3 o a **Ableton Live 12**.
 

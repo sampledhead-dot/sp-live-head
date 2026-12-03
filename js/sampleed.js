@@ -78,7 +78,7 @@
         g.font = 'bold 11px system-ui'; g.fillText(lab, Math.min(W - 12, Math.max(2, x + 4)), top ? 22 : H - 16);
       }
       mark(pad.start, '#f3efe9', 'S', false); mark(pad.end, '#f3efe9', 'E', false);
-      if (pad.mode === 'loop') mark(pad.loopTop, '#7bd389', 'L', true);
+      if (pad.loop) mark(pad.loopTop, '#7bd389', 'L', true);
       if (drawPos >= 0) { g.fillStyle = '#ffd27a'; g.fillRect(Math.round(X(drawPos)), 0, 1.5, H); }
       info.textContent = fmtT(pad.end - pad.start, pad.sr) + ' de ' + fmtT(pad.frames, pad.sr) + ' · ' + (pad.sr / 1000) + ' kHz · ' + (pad.ch > 1 ? 'estéreo' : 'mono');
     }
@@ -86,7 +86,7 @@
     var drag = null;
     function near(x) {
       var c = [['start', X(pad.start)], ['end', X(pad.end)]];
-      if (pad.mode === 'loop') c.push(['loopTop', X(pad.loopTop)]);
+      if (pad.loop) c.push(['loopTop', X(pad.loopTop)]);
       var best = null, bd = 22;
       c.forEach(function (m) { var d = Math.abs(m[1] - x); if (d < bd) { bd = d; best = m[0]; } });
       return best;
@@ -133,9 +133,17 @@
     // ---- ajustes ----
     var grid = el('div', 'ed-grid');
     var seg = el('div', 'seg');
+    // como en la SP: GATE y LOOP se encienden por separado; con los dos apagados el pad es ONE SHOT (lo normal)
     [['oneshot', 'ONE SHOT'], ['gate', 'GATE'], ['loop', 'LOOP']].forEach(function (m) {
-      var b = el('button', pad.mode === m[0] ? 'on' : '', m[1]);
-      b.onclick = function () { pad.mode = m[0]; if (m[0] === 'loop' && !(pad.loopTop >= pad.start && pad.loopTop < pad.end)) pad.loopTop = pad.start; h.changed(pad, 'mode'); E.render(box, P, pad, h); };
+      var on = m[0] === 'oneshot' ? M.isOneShot(pad) : !!pad[m[0]];
+      var b = el('button', on ? 'on' : '', m[1]);
+      b.onclick = function () {
+        SPL.audio.previewStop(pad, true);
+        if (m[0] === 'oneshot') { pad.gate = false; pad.loop = false; }
+        else pad[m[0]] = !pad[m[0]];
+        if (pad.loop && !(pad.loopTop >= pad.start && pad.loopTop < pad.end)) pad.loopTop = pad.start;
+        h.changed(pad, 'mode'); E.render(box, P, pad, h);
+      };
       seg.appendChild(b);
     });
     grid.appendChild(row('Disparo', seg));
@@ -151,7 +159,10 @@
     mg.onchange = function () { pad.mute = Number(mg.value); h.changed(pad, 'mute'); };
     grid.appendChild(row('MUTE GROUP', mg));
     box.appendChild(grid);
-    box.appendChild(el('p', 'hint', pad.mode === 'oneshot' ? 'ONE SHOT: suena entera (de S a E) al disparar.' : pad.mode === 'gate' ? 'GATE: suena mientras dura la nota (o mientras pulsas).' : 'LOOP: de S a E y luego se repite desde L mientras dura la nota.'));
+    box.appendChild(el('p', 'hint', M.isOneShot(pad) ? 'ONE SHOT (por defecto): suena entera, de S a E, al disparar.'
+      : pad.gate && pad.loop ? 'GATE + LOOP: suena en bucle (de S a E y luego desde L) mientras se pulsa o mientras dura la nota.'
+      : pad.gate ? 'GATE: suena mientras se pulsa o mientras dura la nota (como mucho hasta E).'
+      : 'LOOP (sin GATE): un toque lo pone en bucle y sigue sonando hasta que vuelves a tocar el pad.'));
 
     // ---- operaciones ----
     var ops = el('div', 'ed-ops');
