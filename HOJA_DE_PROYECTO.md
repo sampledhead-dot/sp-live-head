@@ -1,69 +1,78 @@
 # SP Live Head — Hoja de proyecto
 
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.5 (03-12-2026, versión común de todas las apps) ·
+**Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
+**Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
+
 ## Descripción
-App para **abrir un proyecto de la SP-404MK2** (carpeta `PROJECT_xxx` con `PADCONF.BIN`, `PTN/`, `SMPL/`, o su .zip; también abre los zip de Ableton Live ya convertidos), editarlo con un secuenciador limitado a lo que puede hacer la SP-404MK2, **guardarlo dentro de la app** (biblioteca «Mis proyectos»), **exportar escenas a audio (WAV / MP3, eligiendo cuáles)** y **exportar a Ableton Live 12** (.zip con .als + samples). Objetivo: Mac, Windows y Android (de momento web + Electron). Más adelante: interconexión con otras apps de Sampled Head (pendiente de probar).
-
-## Reglas de la SP-404MK2 que se respetan
-- 10 bancos de samples (A–J) × 16 pads; 10 bancos de patrones × 16 huecos (A01–J16).
-- Pad por pad: modo ONE SHOT / GATE / LOOP + REVERSE. Sin añadir funciones que la Roland no tenga.
-- Pistas: Drum Rack (un banco por pista) o cromática (un pad tocado con tono, nota 60 = tono original).
-
-## Correspondencia con Live (igual que el conversor)
-- Pista por banco: "Banco X" (Drum Rack). Pad p (0–15, pad 1 arriba izquierda) ↔ nota = 36 + 4·(3 − fila) + columna; ReceivingNote = 128 − nota.
-- Cromático: pista MultiSampler "B01 nombre (cromático)", nota = 60 + semitonos.
-- Patrón = escena "A02 · 75.3 BPM[ · 3/4]"; clip "A02 75.3 BPM"; tempo principal = el de la primera escena.
-- Modos en Simpler: ONE SHOT = PlaybackMode 1; GATE = one-shot + SustainMode 1; LOOP = Classic + LoopOn; REVERSE = Player/Reverse.
-- Compás: TimeSignatureId = 99·log2(den) + (num − 1) (201 = 4/4, 200 = 3/4).
+App para trabajar los proyectos de la **Roland SP-404MK2**:
+- **Abrir**: carpeta `PROJECT_xx` de la tarjeta (`PADCONF.BIN`, `PTN/`, `SMPL/`) o su .zip, **la propia SP por USB** (también desde el móvil Android), proyectos guardados con la app (`.splive`) y los zip de Ableton Live que genera.
+- **Editar como en la SP**: secuenciador limitado a la SP (10 bancos de pads × 16, 10 bancos de patrones × 16; pistas tipo Drum Rack por banco o un pad tocado cromático); notas (dibujar, mover, alargar, borrar, velocidad), tempo, compás, compases, rejilla, cuantizar y swing.
+- **Editor de muestra del pad** (como la app oficial de Roland y SparkyMK2, pero con ratón o dedo): START / END / LOOP TOP arrastrables, ONE SHOT · GATE · LOOP, REVERSE, LEVEL, PAN, PITCH, FINE, MUTE GROUP, tocar cromático, RECORTAR, NORMALIZAR, borrar, mover/intercambiar pads (con sus notas), cargar audio (WAV, AIFF, MP3, FLAC…), deshacer.
+- **SP-404MK2 por USB**: ver los 16 proyectos, abrir uno en la app (el actual con los pads leídos en vivo), copia de seguridad en zip, gestor de archivos de la memoria y de la tarjeta SD (listar, subir, bajar, renombrar, crear carpeta, borrar), enviar un pad de la app a la SP y traer un pad de la SP.
+- **MIDI desde la SP** (Web MIDI): tocar los pads de la app con los de la SP, grabar en el patrón y Start/Stop.
+- **Guardar** dentro de la app («Mis proyectos») o como archivo `.splive`; **exportar** escenas a WAV/MP3 (las que elijas) y **a Ableton Live 12**.
+- **Otras apps** (sh-core): menú común ☰, «Enviar a…» (el pad elegido o el patrón como loop) y «Recibido» (se carga en pads libres); copia de datos `.shdatos`.
 
 ## Arquitectura
-- JS plano (scripts clásicos, espacio global `window.SH`), sin servidor ni bundler; `www/` funciona desde `file://`.
-- `core.js` (informe de error, registro, utilidades) · `sp404.js` (decodificador de proyectos SP: PADCONF/PTN/SMP → WAV + modelo, y generador de Live; port de `sp404_decode.py` + `sp404_to_als.py`) · `template.js` (plantilla de Live 12 embebida: el `demo ableton sh.als` del usuario, gzip+base64) · `als.js` (zip/gzip/XML ↔ modelo, guardado) · `library.js` (biblioteca en IndexedDB: cada proyecto = zip de Live + datos de la lista) · `export.js` (escenas → WAV/MP3; MP3 con lamejs/LAME) · `audio.js` (Web Audio, reproductor con lookahead, render sin conexión, WAV) · `edit.js` (deshacer, cuantizar, swing, compases) · `roll.js` (piano roll en canvas) · `ui.js` (interfaz).
-- JSZip 3.10.1 en `www/vendor/`. gzip con CompressionStream/DecompressionStream.
-- Guardado: se aplica el modelo sobre el XML original; solo se tocan notas, clips, escenas, modos de pad y tempo principal. Todo lo demás se conserva.
-- Swing: deformación del tiempo por pares de rejilla (50 % = recto). Cuantizar redondea el inicio de las notas a la rejilla.
-- Electron: `main.js` carga `www/index.html`. Mac Intel / macOS 12: compilar con Electron 43 (`dist:mac-intel`). Windows: Electron 45.
+JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de sh-core), sin servidor ni compilación. La web está en la raíz del repo (GitHub Pages).
+| Archivo | Qué hace |
+|---|---|
+| `js/core.js` | `SPL`: versión, registro de pasos y consola, informe de error .txt, avisos |
+| `js/model.js` | Modelo del proyecto v2: pads con muestra (WAV 16 bit) y ajustes SP, patrones, pistas derivadas; archivo `.splive` (zip con `project.json` + `samples/`); recortar, normalizar, mover/intercambiar, cromático |
+| `js/sp404.js` | Proyecto de la SP (PADCONF/PTN/SMP) → modelo. Fuente: zip, carpeta o lista de archivos (USB) |
+| `js/live.js` | Modelo → Ableton Live 12 (plantilla embebida en `js/template.js`) y zip de Live → modelo (con `js/als.js`) |
+| `js/sp404link.js` | Conexión USB con la SP (copiado de TonoPad v15, GPL-3.0; protocolo de SparkyMK2) |
+| `js/splink-ext.js` | Ampliación: carpetas, renombrar, borrar, escribir archivos, ajustes del proyecto, pads en vivo, operaciones de pad |
+| `js/sp-device.js` | Ventana «SP-404MK2 por USB»: proyectos, archivos, enviar/traer pads, copia |
+| `js/midi.js` | MIDI desde la SP (reparto de notas medido con la máquina del usuario) |
+| `js/audio.js` | Web Audio: muestras a su frecuencia, disparo con ajustes del pad, reproductor, render, WAV |
+| `js/sampleed.js` | Editor de muestra |
+| `js/roll.js`, `js/edit.js` | Piano roll y edición de patrones (deshacer, cuantizar, swing) |
+| `js/library.js` | Biblioteca IndexedDB `splivehead` (se abre sin versión fija) |
+| `js/export.js` | Escenas → WAV/MP3 (lamejs) |
+| `js/ui.js` | Interfaz, menú ☰ (sh-core), «Enviar a…»/«Recibido» |
+| `sh-core.js` | Base común de Sampled Head (se edita solo en SH-apps y se reparte con `node sh-core/sync.js`) |
+| `tests/` | Pruebas con Playwright + Chromium (ver abajo) |
+
+## Correspondencias
+- **Pads SP ⇄ Live**: pista «Banco X» (Drum Rack); pad p (0–15, pad 1 arriba a la izquierda) ↔ nota 36 + 4·(3 − fila) + columna; ReceivingNote = 128 − nota. Pad cromático: pista Sampler «B01 nombre (cromático)», nota 60 + semitonos.
+- **Ajustes de pad** (campo n de PADCONF = parámetro 0x66+n): 1 Start, 2 End, 11 Loop Top (bytes: 512 + fotograma·2·canales), 3 Level, 4 Gate, 5 Loop (7FFFFFFF), 7 Mute Group, 13 Pitch, 14 Fine, 15 Play Mode (1/3 = al revés), 18 Balance (64 = centro).
+- **En Live**: SampleStart/End, SustainLoop/Start = Loop Top, `VolumeAndPan/Volume` = −12 dB + 20·log10(level/127), `Panorama` = pan/50, `Pitch/TransposeKey`, `TransposeFine` (±50), `BranchInfo/ChokeGroup` = Mute Group, ONE SHOT = PlaybackMode 1, GATE = SustainMode 1, LOOP = Classic + LoopOn, REVERSE = Player/Reverse.
+- **PTN**: b1 = 0x2F + pad dentro del grupo, b2 & 0x0F = grupo (0 = A–E, 1 = F–J), b3 = tecla cromática (137 = tono original, cero en el pad 5), b4 = velocidad, b6–7 = duración; 480 ppq; compás = ticks / (compases · 480).
+- **USB**: CDC-ACM 0582:02E7, 921600 8N1; memoria interna `/SP404REMOTE//` (`ROLAND/SP-404MKII/PROJECT_NN/…`), tarjeta SD `/` (`IMPORT`, `EXPORT`, `BKUP`). Ver `SP404MK2_conexion_USB_SparkyMK2.md`.
+- **MIDI**: notas 12–91 (canal 1 = A–E, canal 2 = F–J); o = (nota − 12) mod 16, pad = (3 − ⌊o/4⌋)·4 + o mod 4 + 1.
 
 ## Reglas permanentes
-1. **Live necesita ≥ 2 escenas**: con una sola, Live 12.4 se cierra (segfault). Se añade una escena de relleno "(vacía)" al guardar y se ignora al abrir.
-2. Todas las ClipSlotList con un hueco por escena; ids de puntero únicos (Pointee, AutomationTarget, ModulationTarget, ControllerTargets); actualizar NextPointeeId.
-3. Cromático en ONE SHOT: al guardar, las notas se alargan a la duración de la muestra al tono.
-4. Un proyecto de la SP se convierte primero a un zip de Live en memoria (igual que el conversor de Python) y se abre con el mismo código que un zip de Live: así abrir y guardar comparten una sola vía.
-5. Verificación: `tests/sp_import.py` compara la salida de la app con la del conversor de Python (escenas, pistas, pads, modos, notas, WAV byte a byte). Las únicas diferencias admitidas: la app recorta las notas al final del clip y exige 0,01 de duración mínima.
-6. MP3: codificador LAME (lamejs, LGPL, `www/vendor/lame.min.js` + licencia). Mantener la mención a lame.sourceforge.net.
-7. Entrega: zip numerado `sp-live-head-vN.zip` + versión standalone; versión en el pie; informe de error `.txt` automático.
+1. **Live necesita ≥ 2 escenas**: con una sola, Live 12.4 se cierra. Se añade una escena «(vacia)» y se ignora al abrir.
+2. Ids de puntero únicos y NextPointeeId al día; una ranura por escena en cada ClipSlotList.
+3. Abrir un proyecto de la SP y exportarlo a Live debe dar lo mismo que el conversor de Python (`tests/sp_import.py`).
+4. **La gestión de proyectos y archivos manda sobre el MIDI** (decisión del usuario). La app **no escribe proyectos enteros en la SP**: solo pads sueltos (con confirmación) y archivos que el usuario elige. Borrar siempre pide un segundo toque. No escribir en bancos protegidos.
+5. Sin funciones que la SP no tenga (sin efectos; el tono cambia la velocidad como el Simpler clásico).
+6. Base IndexedDB sin versión fija (regla de las apps nuevas). Sin `prompt()` (no funciona en el programa de escritorio): `SPL.ui.ask`.
+7. Versión común AA.MM.N: la sube `SH-apps/scripts/version.py` (`js/core.js` y el nombre de caché de `sw.js`).
+8. Licencia GPL-3.0 (por `sp404link.js` de TonoPad / SparkyMK2). MP3: LAME (lamejs, LGPL), mantener el aviso.
+9. Entrega: zip numerado + standalone (`node tools/build-standalone.js`) + informe .txt automático + esta hoja.
 
-## Límites conocidos (v1.1.0)
-- Zips de Ableton: solo se entienden los que genera el conversor (pistas no reconocidas se avisan y se conservan). Proyectos de la SP: Roll Set (eventos 0x8D) no se convierten (aviso); tono cromático por confirmar (cero en el pad 5).
-- La biblioteca guarda en el equipo (IndexedDB del navegador/Electron); no hay sincronización ni copia en la nube.
-- No carga muestras nuevas ni crea pads nuevos; no edita efectos, volúmenes ni automatizaciones.
-- Un archivo guardado por la app NO se ha abierto todavía en Ableton Live real (sí pasa el validador independiente).
-- Audio probado solo en Chromium sin pantalla (render sin conexión); no probado en Electron, Mac, Windows ni Android.
-- Android: sin compilar todavía.
-- MP3 y WAV de escenas: renderizado sin efectos (los efectos de la SP no existen en la app).
+## Pruebas (`python3 tests/<archivo>.py`; necesitan los zips de prueba en /tmp y el conversor en /home/claude/scripts)
+- `sp_import.py`: 4 proyectos de la SP abiertos (zip y carpeta) y exportados a Live = conversor de Python (escenas, pistas, pads, modos, 593 notas, WAV byte a byte) + validador.
+- `features.py`: biblioteca (guardar, Ctrl+S, reabrir, borrar), audio WAV/MP3/unido, Live, `.splive`, proyecto nuevo + cargar WAV, compatibilidad v1.1.
+- `audio_ui.py`: render (GATE, ONE SHOT, LOOP, REVERSE, cromático) y ratón en el piano roll, transporte.
+- `sampleed.py`: marcadores con el ratón, recortar, normalizar, deshacer, nivel/pan/tono/fin/grupo de silencio en el sonido, mover/intercambiar, cromático, borrar y los ajustes en Live (ida y vuelta).
+- `usb.py`: SP simulada (`tests/sim404.js`) + SHUsb falso: conectar, proyectos, abrir (en vivo y desde PADCONF) = zip, archivos (memoria y SD), enviar/traer pad, copia, MKII EXIT.
+- `midi.py`: reparto de notas, tocar/soltar, duplicados, grabar, Start/Stop.
+- `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Plan para la siguiente versión (v2) — pedido del usuario, 2-dic-2026
-**Se hace DESPUÉS de que el usuario pruebe la v1.1.0** (abrir carpeta o zip de la SP → editar → guardar en la app / exportar audio → exportar y abrir en Live).
-Objetivo: conectar la SP-404MK2 por USB para (a) control MIDI desde la SP, (b) abrir directamente sus proyectos sin pasar por SD ni por el conversor y (c) administrar sus archivos. **Prioridad: Android**, porque el usuario cree que no existe ninguna app de Android que se conecte a la Roland para ver sus proyectos y gestionar sus archivos. Después Mac y Windows.
-
-Ya tenemos (documentos del proyecto):
-- `SP404MK2_conexion_USB_SparkyMK2.md`: protocolo USB de ficheros (CDC-ACM 0582:02E7, 921600 8N1; memoria interna `/SP404REMOTE//` y tarjeta), ya implementado en TonoPad v15 y en el APK (`window.SHUsb`, puerto serie USB en Android; Web Serial en escritorio; WebUSB en Chrome Android). Sin probar con la SP real.
-- `SampledHeadApp_SP404MK2_MIDI_medido.md`: MIDI medido (pads con Note On/Off, notas 12–91 canal 1 = bancos A–E, canal 2 = F–J; perillas CC 16–18, CC 80–82).
-- `SP404MK2_formato_proyecto.md` y `SP404MK2_decodificador.py`: lectura de proyectos y patrones; el conversor a Live.
-
-Ideas para v2 (sin decidir):
-1. **Control MIDI desde la SP**: los 16 pads tocan los pads del banco activo en la app (Web MIDI; en el APK hará falta puente nativo); perillas CC 16–18 a parámetros; Note Off = GATE. Posible grabación de notas en el patrón abierto.
-2. **Abrir proyectos por USB**: leer del `/SP404REMOTE//` los proyectos (patrones, ajustes de pad) y las muestras, y pasarlos al mismo modelo que hoy sale del zip de Live (decodificador SP → modelo en JS, sin Python).
-3. **Administrar archivos**: lista de proyectos y muestras, bajar/subir, renombrar. Siempre con confirmación antes de escribir o borrar, y sin tocar bancos protegidos (mismas reglas que TonoPad).
-4. **Edición de los archivos de audio (muestras)**, como hacen la app oficial de Roland y la no oficial que ya estudiamos: lo mismo que se puede hacer en la propia SP-404MK2 (recortar inicio/fin, punto de bucle, modo del pad, etc.), pero más cómodo con el ratón o con el dedo en la pantalla del móvil. Sin funciones que la Roland no tenga. Detalle por decidir cuando toque (consultar los documentos y los repos de las dos apps).
-5. Guardar de vuelta en la SP solo si se comprueba que es seguro; si no, exportar a zip de Live.
-
-**Prioridad si hay conflicto:** si el control MIDI y la gestión de proyectos/archivos NO son compatibles a la vez por el mismo cable USB, **manda la gestión de proyectos y archivos** (incluida la edición de audio); el control MIDI pasa a segundo plano (por ejemplo, un modo aparte o solo en otra conexión).
-
-A comprobar con la máquina antes de prometer nada:
-- Si la SP deja usar a la vez el puerto de ficheros (serie) y el MIDI por el mismo cable USB, y cómo lo ve Android (permisos USB, un solo cliente a la vez).
-- Si el formato de proyecto leído por USB coincide con el de la tarjeta SD (el decodificador se hizo con archivos de la SD).
-- Rendimiento y estabilidad en el móvil del usuario; firmware de su SP: 5.50.
+## Límites conocidos (26.12.5)
+- **USB y MIDI sin probar con la SP real** ni en un móvil: probado con una SP simulada que sigue la especificación de SparkyMK2 (verificada por ellos con el firmware 5.52; la SP del usuario tiene el 5.50).
+- **Android**: el WebView no tiene Web MIDI (allí la SP se usa por USB para proyectos y archivos). Elegir carpeta no existe en Android: usar el zip o el USB.
+- Abrir un proyecto por USB baja las muestras a ~2 MB/s (un proyecto grande tarda).
+- Roll Set (eventos 0x8D) no se convierte (aviso). Ping-pong de la SP se toca hacia delante o atrás. Time Stretch, BPM Sync, Vinyl, envolvente AHR, Groove y efectos de la SP no se usan.
+- Tono: en la SP (Vinyl apagado) cambia la altura sin cambiar el tiempo; en la app y en Live (Simpler clásico) cambia la velocidad.
+- `TransposeFine` en Live: ±50 cents (la SP llega a ±100: se recorta al exportar).
+- No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
-- **1.1.0** — Abre proyectos de la SP-404MK2 directamente (carpeta o zip; arrastrar y soltar también); biblioteca «Mis proyectos» (guardar / reabrir / borrar, Ctrl+S); exportar audio de las escenas elegidas a WAV o MP3 (suelto, en zip o unido); «Exportar a Ableton Live 12». Probado con 4 proyectos SP contra el conversor de Python.
-- **1.0.0** — Primera versión: abrir zip, ver bancos/pads/patrones, piano roll (dibujar/mover/alargar/borrar, velocidad), modos de pad, tempo/compás/compases/rejilla/cuantizar/swing, reproducir, exportar WAV, guardar zip Ableton, informe de error, Electron.
+- **26.12.5** (03-12-2026) — **v2**: modelo propio (`.splive`), editor de muestra como en la SP, cargar audio en pads, SP-404MK2 por USB (proyectos, archivos, enviar/traer pads, copia), MIDI desde la SP, menú ☰ y «Enviar a…» (sh-core 1.8.0), estética e icono de Sampled Head, web en la raíz del repo, publicada en SH-apps (portal, Windows, Mac, Android y apps de todas). Pruebas: 7 archivos, todo OK.
+- **1.1.0** (02-12-2026) — Abre proyectos de la SP directamente (carpeta o zip), «Mis proyectos», exportar audio de escenas (WAV/MP3), exportar a Live 12.
+- **1.0.0** (02-12-2026) — Primera versión: abrir zip de Live, piano roll, modos de pad, tempo/cuantizar/swing, guardar zip de Live.

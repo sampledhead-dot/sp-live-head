@@ -1,0 +1,189 @@
+/* SP Live Head — editor de muestra del pad (como en la SP-404MK2 y su app, pero con ratón o dedo):
+ * forma de onda con START / END / LOOP TOP arrastrables, ONE SHOT · GATE · LOOP, REVERSE, LEVEL, PAN, PITCH, FINE,
+ * MUTE GROUP, tocar cromático, RECORTAR (truncate), NORMALIZAR, borrar, mover/intercambiar y deshacer.
+ * Solo lo que la SP sabe hacer con una muestra: sin efectos ni funciones nuevas.
+ */
+(function () {
+  'use strict';
+  var SPL = window.SPL, M = SPL.model;
+  var E = SPL.sampleEd = {};
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  var undo = {};            // por pad: pila de estados de la muestra
+  var view = {};            // por pad: [desde, hasta] en fotogramas
+  var raf = 0;
+
+  function snap(pad) { return { data: pad.data, frames: pad.frames, start: pad.start, end: pad.end, loopTop: pad.loopTop, sr: pad.sr, ch: pad.ch }; }
+  E.pushUndo = function (pad) { (undo[pad.id] = undo[pad.id] || []).push(snap(pad)); if (undo[pad.id].length > 10) undo[pad.id].shift(); };
+  E.canUndo = function (pad) { return !!(undo[pad.id] && undo[pad.id].length); };
+  E.undo = function (pad) { var s = undo[pad.id] && undo[pad.id].pop(); if (!s) return false; Object.keys(s).forEach(function (k) { pad[k] = s[k]; }); pad.buf = null; pad.revBuf = null; view[pad.id] = null; return true; };
+  E.resetView = function (pad) { view[pad.id] = null; };
+
+  function fmtT(fr, sr) { return (fr / sr).toFixed(3).replace('.', ',') + ' s'; }
+
+  /* box: contenedor; pad; h: { changed(pad, what), loadFile(), padOps:{...}, connected() } */
+  E.render = function (box, P, pad, h) {
+    cancelAnimationFrame(raf);
+    box.innerHTML = '';
+    var head = el('div', 'ed-head');
+    var nm = el('input', 'ed-name'); nm.type = 'text'; nm.maxLength = 23; nm.value = pad.name || ''; nm.placeholder = 'Nombre';
+    nm.onchange = function () { pad.name = nm.value.replace(/[^\x20-\x7eÀ-ſ]/g, '').slice(0, 23); h.changed(pad, 'name'); };
+    head.appendChild(el('b', 'ed-id', pad.id)); head.appendChild(nm);
+    var info = el('small', 'ed-info'); head.appendChild(info);
+    box.appendChild(head);
+    if (pad.bufErr) box.appendChild(el('p', 'hint err', pad.bufErr));
+
+    // ---- forma de onda ----
+    var wv = el('div', 'wave'), cv = el('canvas'); wv.appendChild(cv); box.appendChild(wv);
+    var zb = el('div', 'ed-zoom');
+    var zAll = el('button', 'small', 'Todo'), zSel = el('button', 'small', 'Zoom S–E'), zIn = el('button', 'small', '＋'), zOut = el('button', 'small', '－');
+    [zAll, zSel, zOut, zIn].forEach(function (b) { zb.appendChild(b); });
+    var play = el('button', 'primary play-pad', '▶ Oír'); zb.appendChild(play);
+    box.appendChild(zb);
+    var g = cv.getContext('2d'), W = 0, H = 0, dpr = 1, peaks = null, peaksFor = null;
+    function v() { var x = view[pad.id]; if (!x || x[1] > pad.frames) x = view[pad.id] = [0, pad.frames]; return x; }
+    function X(f) { var r = v(); return (f - r[0]) / Math.max(1, r[1] - r[0]) * W; }
+    function F(x) { var r = v(); return Math.round(r[0] + x / W * (r[1] - r[0])); }
+    function size() {
+      dpr = window.devicePixelRatio || 1; W = Math.max(100, wv.clientWidth); H = Math.max(80, wv.clientHeight);
+      cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function computePeaks() {
+      var b = pad.buf; if (!b) return null;
+      var r = v(), n = Math.max(1, Math.floor(W)), step = (r[1] - r[0]) / n, out = new Float32Array(n * 2), chs = [];
+      for (var c = 0; c < b.numberOfChannels; c++) chs.push(b.getChannelData(c));
+      for (var i = 0; i < n; i++) {
+        var a = Math.floor(r[0] + i * step), z = Math.max(a + 1, Math.floor(r[0] + (i + 1) * step)), mn = 0, mx = 0, inc = Math.max(1, Math.floor((z - a) / 400));
+        for (var k = a; k < z && k < b.length; k += inc) for (var cc = 0; cc < chs.length; cc++) { var s = chs[cc][k]; if (s < mn) mn = s; if (s > mx) mx = s; }
+        out[i * 2] = mn; out[i * 2 + 1] = mx;
+      }
+      return out;
+    }
+    var drawPos = -1;
+    function draw() {
+      if (!W) size();
+      var key = pad.data && pad.data.length + ':' + v().join(':') + ':' + W + ':' + !!pad.buf;
+      if (key !== peaksFor) { peaks = computePeaks(); peaksFor = key; }
+      g.fillStyle = '#15110d'; g.fillRect(0, 0, W, H);
+      if (!pad.buf) { g.fillStyle = '#7a6e62'; g.font = '13px system-ui'; g.fillText(pad.data ? 'Cargando la muestra…' : 'Pad vacío: carga un audio', 12, H / 2); return; }
+      var xs = X(pad.start), xe = X(pad.end);
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 0, Math.max(0, xs), H); g.fillRect(Math.min(W, xe), 0, W, H);
+      g.fillStyle = '#2a2119'; g.fillRect(Math.max(0, xs), 0, Math.max(0, Math.min(W, xe) - Math.max(0, xs)), H);
+      var mid = H / 2;
+      g.fillStyle = '#ff8a3d';
+      if (peaks) for (var i = 0; i < peaks.length / 2; i++) { var y0 = mid - peaks[i * 2 + 1] * mid * 0.95, y1 = mid - peaks[i * 2] * mid * 0.95; g.fillRect(i, y0, 1, Math.max(1, y1 - y0)); }
+      function mark(f, col, lab, top) {
+        var x = X(f); if (x < -2 || x > W + 2) return;
+        g.fillStyle = col; g.fillRect(Math.round(x) - 1, 0, 2, H);
+        g.beginPath(); if (top) { g.moveTo(x - 8, 0); g.lineTo(x + 8, 0); g.lineTo(x, 11); } else { g.moveTo(x - 9, H); g.lineTo(x + 9, H); g.lineTo(x, H - 13); } g.fill();
+        g.font = 'bold 11px system-ui'; g.fillText(lab, Math.min(W - 12, Math.max(2, x + 4)), top ? 22 : H - 16);
+      }
+      mark(pad.start, '#f3efe9', 'S', false); mark(pad.end, '#f3efe9', 'E', false);
+      if (pad.mode === 'loop') mark(pad.loopTop, '#7bd389', 'L', true);
+      if (drawPos >= 0) { g.fillStyle = '#ffd27a'; g.fillRect(Math.round(X(drawPos)), 0, 1.5, H); }
+      info.textContent = fmtT(pad.end - pad.start, pad.sr) + ' de ' + fmtT(pad.frames, pad.sr) + ' · ' + (pad.sr / 1000) + ' kHz · ' + (pad.ch > 1 ? 'estéreo' : 'mono');
+    }
+    // arrastrar marcadores (ratón o dedo)
+    var drag = null;
+    function near(x) {
+      var c = [['start', X(pad.start)], ['end', X(pad.end)]];
+      if (pad.mode === 'loop') c.push(['loopTop', X(pad.loopTop)]);
+      var best = null, bd = 22;
+      c.forEach(function (m) { var d = Math.abs(m[1] - x); if (d < bd) { bd = d; best = m[0]; } });
+      return best;
+    }
+    cv.addEventListener('pointerdown', function (e) {
+      if (!pad.buf) return;
+      var r = cv.getBoundingClientRect(), x = e.clientX - r.left, which = near(x);
+      if (!which) { which = Math.abs(x - X(pad.start)) < Math.abs(x - X(pad.end)) ? 'start' : 'end'; }
+      drag = { which: which, before: snap(pad) };
+      cv.setPointerCapture(e.pointerId); move(e); e.preventDefault();
+    });
+    function move(e) {
+      if (!drag) return;
+      var r = cv.getBoundingClientRect(), f = Math.max(0, Math.min(pad.frames, F(e.clientX - r.left)));
+      if (drag.which === 'start') pad.start = Math.min(f, pad.end - 1);
+      else if (drag.which === 'end') pad.end = Math.max(f, pad.start + 1);
+      else pad.loopTop = Math.max(pad.start, Math.min(pad.end - 1, f));
+      if (pad.loopTop < pad.start) pad.loopTop = pad.start;
+      if (pad.loopTop >= pad.end) pad.loopTop = pad.start;
+      draw();
+    }
+    cv.addEventListener('pointermove', move);
+    function up() { if (!drag) return; var d = drag; drag = null; if (d.before.start !== pad.start || d.before.end !== pad.end || d.before.loopTop !== pad.loopTop) h.changed(pad, 'points'); }
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', function (e) {
+      if (!pad.buf) return; e.preventDefault();
+      var r = cv.getBoundingClientRect(), f = F(e.clientX - r.left), x = v(), span = (x[1] - x[0]) * (e.deltaY < 0 ? 0.8 : 1.25);
+      span = Math.max(64, Math.min(pad.frames, span)); var a = Math.round(f - (f - x[0]) * span / (x[1] - x[0]));
+      a = Math.max(0, Math.min(pad.frames - span, a)); view[pad.id] = [a, a + span]; draw();
+    }, { passive: false });
+    zAll.onclick = function () { view[pad.id] = [0, pad.frames]; draw(); };
+    zSel.onclick = function () { var m = Math.round((pad.end - pad.start) * 0.04); view[pad.id] = [Math.max(0, pad.start - m), Math.min(pad.frames, pad.end + m)]; draw(); };
+    zIn.onclick = function () { var x = v(), c = (pad.start + pad.end) / 2, s = Math.max(64, (x[1] - x[0]) / 2); view[pad.id] = [Math.max(0, Math.round(c - s / 2)), Math.min(pad.frames, Math.round(c + s / 2))]; draw(); };
+    zOut.onclick = function () { var x = v(), c = (x[0] + x[1]) / 2, s = Math.min(pad.frames, (x[1] - x[0]) * 2); var a = Math.max(0, Math.min(pad.frames - s, Math.round(c - s / 2))); view[pad.id] = [a, a + s]; draw(); };
+    play.onpointerdown = function (e) {
+      e.preventDefault(); if (!pad.buf) return;
+      SPL.audio.previewStart(pad, 0);
+      var stop = function () { SPL.audio.previewStop(pad); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
+      window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+      anim();
+    };
+    function anim() { drawPos = SPL.audio.previewPos(pad); draw(); if (drawPos >= 0 && document.body.contains(cv)) raf = requestAnimationFrame(anim); else { drawPos = -1; draw(); } }
+
+    // ---- ajustes ----
+    var grid = el('div', 'ed-grid');
+    var seg = el('div', 'seg');
+    [['oneshot', 'ONE SHOT'], ['gate', 'GATE'], ['loop', 'LOOP']].forEach(function (m) {
+      var b = el('button', pad.mode === m[0] ? 'on' : '', m[1]);
+      b.onclick = function () { pad.mode = m[0]; if (m[0] === 'loop' && !(pad.loopTop >= pad.start && pad.loopTop < pad.end)) pad.loopTop = pad.start; h.changed(pad, 'mode'); E.render(box, P, pad, h); };
+      seg.appendChild(b);
+    });
+    grid.appendChild(row('Disparo', seg));
+    var rv = check('REVERSE', pad.reverse, function (on) { pad.reverse = on; h.changed(pad, 'reverse'); });
+    var cr = check('Tocar cromático', !!pad.chromatic, function (on) { h.setChromatic(pad, on); });
+    var r2 = el('div', 'ed-checks'); r2.appendChild(rv); r2.appendChild(cr); grid.appendChild(row('', r2));
+    grid.appendChild(slider('LEVEL', 0, 127, 1, pad.level, function (x) { return String(x); }, function (x) { pad.level = x; }, 'level'));
+    grid.appendChild(slider('PAN', -50, 50, 1, pad.pan || 0, function (x) { return x === 0 ? 'C' : (x < 0 ? 'L' + (-x) : 'R' + x); }, function (x) { pad.pan = x; }, 'pan'));
+    grid.appendChild(slider('PITCH', -12, 12, 1, pad.pitch || 0, function (x) { return (x > 0 ? '+' : '') + x + ' st'; }, function (x) { pad.pitch = x; }, 'pitch'));
+    grid.appendChild(slider('FINE', -100, 100, 1, pad.fine || 0, function (x) { return (x > 0 ? '+' : '') + x + ' c'; }, function (x) { pad.fine = x; }, 'fine'));
+    var mg = el('select');
+    for (var i = 0; i <= 10; i++) { var o = el('option', null, i ? String(i) : 'Off'); o.value = i; if ((pad.mute | 0) === i) o.selected = true; mg.appendChild(o); }
+    mg.onchange = function () { pad.mute = Number(mg.value); h.changed(pad, 'mute'); };
+    grid.appendChild(row('MUTE GROUP', mg));
+    box.appendChild(grid);
+    box.appendChild(el('p', 'hint', pad.mode === 'oneshot' ? 'ONE SHOT: suena entera (de S a E) al disparar.' : pad.mode === 'gate' ? 'GATE: suena mientras dura la nota (o mientras pulsas).' : 'LOOP: de S a E y luego se repite desde L mientras dura la nota.'));
+
+    // ---- operaciones ----
+    var ops = el('div', 'ed-ops');
+    function op(label, title, fn, cls) { var b = el('button', cls || '', label); b.title = title; b.onclick = fn; ops.appendChild(b); return b; }
+    op('📂 Cargar audio', 'Cargar un WAV, AIFF, MP3 o FLAC en este pad', function () { h.loadFile(pad); });
+    op('✂ Recortar', 'TRUNCATE: deja solo lo que hay entre S y E (como en la SP)', async function () {
+      try { E.pushUndo(pad); M.truncate(pad); view[pad.id] = null; await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); SPL.toast('Muestra recortada', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
+    });
+    op('📈 Normalizar', 'NORMALIZE: sube el volumen hasta el máximo sin saturar', async function () {
+      try { E.pushUndo(pad); var db = M.normalize(pad); await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); SPL.toast('Normalizada (+' + db.toFixed(1).replace('.', ',') + ' dB)', 'ok'); } catch (e) { SPL.toast(e.message, 'warn'); }
+    });
+    var ub = op('↶ Deshacer', 'Deshace recortar, normalizar o cargar', async function () { if (E.undo(pad)) { await SPL.audio.preparePad(P, pad); h.changed(pad, 'data'); E.render(box, P, pad, h); } });
+    ub.disabled = !E.canUndo(pad);
+    op('⇄ Mover…', 'Mover o intercambiar este pad con otro (también sus notas)', function () { h.movePad(pad); });
+    op('🗑 Borrar', 'Vaciar el pad (sus notas se quedan en los patrones)', function () { h.clearPad(pad); }, 'danger');
+    box.appendChild(ops);
+    if (h.extra) h.extra(box, pad);
+
+    function row(label, node) { var r = el('div', 'ed-row'); r.appendChild(el('label', null, label)); r.appendChild(node); return r; }
+    function check(label, on, fn) { var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = function () { fn(c.checked); }; l.appendChild(c); l.appendChild(document.createTextNode(' ' + label)); return l; }
+    function slider(label, min, max, step, value, show, set, what) {
+      var w = el('div', 'ed-sl'), r = el('input'), o = el('output');
+      r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = value; o.textContent = show(Number(value));
+      r.oninput = function () { set(Number(r.value)); o.textContent = show(Number(r.value)); };
+      r.onchange = function () { h.changed(pad, what); };
+      r.ondblclick = function () { var d = what === 'level' ? 127 : 0; r.value = d; set(d); o.textContent = show(d); h.changed(pad, what); };
+      w.appendChild(r); w.appendChild(o);
+      return row(label, w);
+    }
+    requestAnimationFrame(function () { size(); draw(); });
+    if (!pad.buf && pad.data) SPL.audio.preparePad(P, pad).then(function () { peaksFor = null; draw(); });
+    E._redraw = function () { size(); peaksFor = null; draw(); };
+  };
+  window.addEventListener('resize', function () { if (E._redraw) E._redraw(); });
+})();

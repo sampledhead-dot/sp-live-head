@@ -1,8 +1,8 @@
 /* SP Live Head — exportar escenas a audio (WAV 16 bit o MP3) */
 (function () {
   'use strict';
-  var SH = window.SH;
-  var X = SH.exp = {};
+  var SPL = window.SPL;
+  var X = SPL.exp = {};
 
   function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
 
@@ -40,16 +40,16 @@
   /* opts: { ids: [idsDePatrón], format: 'wav'|'mp3', kbps, loops, tail, join, onProgress(i, n, id) }
    * Devuelve { files: [{ name, blob }], zip: Blob|null } */
   X.exportScenes = async function (P, opts) {
-    var pats = opts.ids.map(function (id) { return SH.als.patternById(P, id); }).filter(Boolean);
+    var pats = opts.ids.map(function (id) { return SPL.model.patternById(P, id); }).filter(Boolean);
     if (!pats.length) throw new Error('No hay ninguna escena elegida.');
     var ext = opts.format === 'mp3' ? 'mp3' : 'wav', base = X.safeName(P.projName || P.name);
     var bufs = [];
     for (var i = 0; i < pats.length; i++) {
       if (opts.onProgress) opts.onProgress(i, pats.length, pats[i].id);
       await tick();
-      bufs.push(await SH.audio.renderPattern(P, pats[i], opts.loops || 1, opts.tail == null ? 1.5 : opts.tail));
+      bufs.push(await SPL.audio.renderPattern(P, pats[i], opts.loops || 1, opts.tail == null ? 1.5 : opts.tail));
     }
-    async function enc(ab) { return ext === 'mp3' ? X.encodeMp3(ab, opts.kbps || 192) : SH.audio.encodeWav(ab); }
+    async function enc(ab) { return ext === 'mp3' ? X.encodeMp3(ab, opts.kbps || 192) : SPL.audio.encodeWav(ab); }
     var files = [];
     if (opts.join && bufs.length > 1) {
       if (opts.onProgress) opts.onProgress(pats.length, pats.length, 'codificando');
@@ -57,7 +57,7 @@
     } else {
       for (var j = 0; j < pats.length; j++) {
         if (opts.onProgress) opts.onProgress(j, pats.length, 'codificando ' + pats[j].id);
-        files.push({ name: base + ' - ' + pats[j].id + ' ' + SH.fmtBpm(pats[j].bpm) + ' BPM.' + ext, blob: await enc(bufs[j]) });
+        files.push({ name: base + ' - ' + pats[j].id + ' ' + SPL.fmtBpm(pats[j].bpm) + ' BPM.' + ext, blob: await enc(bufs[j]) });
       }
     }
     var zip = null;

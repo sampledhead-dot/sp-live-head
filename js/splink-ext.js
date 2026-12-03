@@ -1,0 +1,133 @@
+/* SP Live Head — ampliación de sp404link.js (copiado de TonoPad, GPL-3.0) con lo que hace falta para ver y administrar
+ * los proyectos y archivos de la SP-404MK2 por USB. Protocolo: SparkyMK2 docs/re (01-transport, 02-files, 03-parameters).
+ *  Ficheros: opendir 0x0C · readdir 0x0E · closedir 0x0D · mkdir 0x09 · rmdir 0x0B · rename 0x17 · libre 0x18.
+ *  Rutas: 'ROLAND/SP-404MKII/PROJECT_06/…' = memoria interna (/SP404REMOTE//) · 'SD:IMPORT/…' = tarjeta SD.
+ *  Pads (canal 5): borrar 91 pad 00 00 · recortar 98 · normalizar A3 · nombre 02 · mover/intercambiar 95 · ajustes 01 id.
+ */
+(function (root) {
+  'use strict';
+  var S4 = root.TP && root.TP.sp404;
+  if (!S4) return;
+  var T = S4._test, D = T.Device.prototype, sept = T.sept, freq = T.freq, fpath = T.fpath;
+  var PROJ_DIR = 'ROLAND/SP-404MKII';
+
+  function u16(v) { return [v & 255, (v >> 8) & 255]; }
+  function rd32(p, at) { return (p[at] | p[at + 1] << 8 | p[at + 2] << 16 | p[at + 3] << 24) >>> 0; }
+  function asc(u8) { var s = ''; for (var i = 0; i < u8.length && u8[i]; i++) s += u8[i] < 128 ? String.fromCharCode(u8[i]) : '?'; return s; }
+  function join(a, b) { return a ? (/[\/:]$/.test(a) ? a + b : a + '/' + b) : b; }
+  S4.projPath = function (proj1) { return PROJ_DIR + '/PROJECT_' + ('0' + proj1).slice(-2); };
+  S4.join = join;
+
+  // ----- directorios -----
+  D._listDir = async function (path) {
+    var h = await this.fstatus(fpath(0x0C, 0, path), 'abrir carpeta ' + path);
+    var out = [];
+    try {
+      for (var guard = 0; guard < 5000; guard++) {
+        var r = await this.file(freq(0x0E, sept(h), sept(0), [0]), 5000, 'leer carpeta');
+        if (!r.data) break;                                    // -1 = no hay más
+        var d = r.data, n = d[4], kind = d[5], name = asc(d.subarray(6, 6 + n));
+        if (name !== '.' && name !== '..') out.push({ name: name, dir: kind === 4 });
+      }
+    } finally {
+      await this.file(freq(0x0D, sept(h), sept(0), [0]), 3000, 'cerrar carpeta').catch(function () { });   // la tarjeta ya la cierra sola
+    }
+    return out.sort(function (a, b) { return (b.dir - a.dir) || a.name.localeCompare(b.name); });
+  };
+  D.listDir = function (path, withSizes) {
+    var self = this;
+    return this.op(async function () {
+      var l = await self._listDir(path);
+      if (withSizes) for (var i = 0; i < l.length; i++) if (!l[i].dir) { var st = await self.stat(join(path, l[i].name)).catch(function () { return null; }); l[i].size = st ? st.size : null; }
+      return l;
+    });
+  };
+  D.exists = function (path) { var self = this; return this.op(function () { return self.stat(path).then(function (s) { return s; }).catch(function () { return null; }); }); };
+  D.mkdir = function (path) { var self = this; return this.op(function () { return self.fstatus(fpath(0x09, 0, path), 'crear carpeta ' + path); }); };
+  D.rmdir = function (path) { var self = this; return this.op(function () { return self.fstatus(fpath(0x0B, 0, path), 'borrar carpeta ' + path); }); };
+  D.removeFile = function (path) { var self = this; return this.op(function () { return self.fstatus(fpath(0x0A, 0, path), 'borrar ' + path); }); };
+  D.rename = function (from, to) {
+    var self = this;
+    return this.op(function () {
+      var block = new Uint8Array(400);
+      [[0, from], [200, to]].forEach(function (x) { var s = remote(x[1]); for (var i = 0; i < Math.min(199, s.length); i++) block[x[0] + i] = s.charCodeAt(i) & 0x7f; });
+      return self.fstatus(freq(0x17, sept(0), sept(400), block), 'renombrar ' + from);
+    });
+  };
+  function remote(p) { var ROOT = '/SP404REMOTE//'; return p.indexOf(ROOT) === 0 ? p : p.indexOf('SD:') === 0 ? '/' + p.slice(3).replace(/^[\/\\]+/, '') : ROOT + '/' + p.replace(/^[\/\\]+/, ''); }
+  S4.remote = remote;
+  D.freeKb = function () { var self = this; return this.op(function () { return self.fstatus(fpath(0x18, 0, ''), 'espacio libre'); }); };
+
+  /* Escribe un archivo completo (crea o sustituye). Como la app oficial: open 0x602 → write → close → stat. */
+  D.writeFile = function (path, data, prog) {
+    var self = this;
+    return this.op(async function () {
+      var h = await self.fopen(path, 0x602), err = null;
+      try { await self.fseek(h, 0); if (data.length) await self.fwrite(h, data, prog); } catch (e) { err = e; }
+      await self.fclose(h, 20000).catch(function (e) { if (!err) err = e; });
+      if (err) throw err;
+      var st = await self.stat(path);
+      if (!st || st.size !== data.length) throw new Error('El archivo quedó mal en la SP (' + (st ? st.size : 0) + ' de ' + data.length + ' bytes)');
+      return st.size;
+    });
+  };
+  /* Recorre una carpeta entera → [{path, size}] (para copias y para abrir proyectos) */
+  D.walk = async function (path, onEach) {
+    var out = [], stack = [path];
+    while (stack.length) {
+      var p = stack.pop(), l = await this.listDir(p, true);
+      l.forEach(function (e) { var full = join(p, e.name); if (e.dir) stack.push(full); else { out.push({ path: full, size: e.size }); if (onEach) onEach(full); } });
+    }
+    return out;
+  };
+
+  // ----- proyecto y pads -----
+  /* Ajustes del proyecto (7D): nombres de los 16 proyectos, tempos de banco, protección */
+  D.projectInfo = async function (project) {
+    var self = this, names = [], got = 0;
+    return this.op(async function () {
+      var all = new Promise(function (res) {
+        var w = { match: function (m) { if (m.ch === 5 && m.p[0] === 0x35 && m.p.length > 2) { names[m.p[1]] = asc(m.p.slice(2)).trim(); got++; } return got >= 16; }, res: res, rej: res };
+        w.timer = setTimeout(function () { var i = self.waiters.indexOf(w); if (i >= 0) self.waiters.splice(i, 1); res(); }, 3000); self.waiters.push(w);
+      });
+      var set = await self.ctrl([0xFD, project, 0x00], function (p) { return p[0] === 0x7D && p[1] === project; }, 3000, 'ajustes del proyecto');
+      await all;
+      var words = []; for (var i = 0; i < 28; i++) words.push(rd32(set, 3 + i * 4));
+      var tempos = [], prot = [];
+      for (var b = 0; b < 10; b++) { var w = words[12 + b]; prot.push((w & 1) === 1); var t = ((w >>> 1) & 0xFFFF) / 100; tempos.push(t > 20 ? t : 90); }
+      return { project: project, names: names, name: asc(set.slice(115, 147)).trim(), words: words, tempos: tempos, protected: prot };
+    });
+  };
+  /* Los 160 pads del proyecto ACTUAL tal como están ahora en la SP (palabras como en PADCONF, nombre) */
+  D.livePads = function (onEach) {
+    var self = this;
+    return this.op(async function () {
+      var words = [], names = [];
+      for (var pad = 0; pad < 160; pad++) {
+        var b = await self.padBlock(pad), w = [];
+        for (var k = 0; k < 43; k++) w.push(rd32(b.raw, 3 + k * 4));
+        words.push(w); names.push(b.name);
+        if (onEach) onEach(pad);
+      }
+      return { words: words, names: names };
+    });
+  };
+  function bracket(self, fn) { return self.op(async function () { await self.fire([0xFB, 0x00, 0x00]); try { return await fn(); } finally { await self.fire([0xFC, 0x00, 0x00]).catch(function () { }); } }); }
+  D.deletePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x91].concat(u16(pad), [0x00, 0x00]), 0x11, 'borrar pad'); }); };
+  D.truncatePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x98].concat(u16(pad)), 0x18, 'recortar'); }); };
+  D.normalizePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0xA3].concat(u16(pad)), 0x23, 'normalizar'); }); };
+  D.movePad = function (src, dst, exchange) { var self = this; return bracket(this, function () { return self.cmd([0x95].concat(u16(src), u16(dst), u16(exchange ? 1 : 0)), 0x15, 'mover pad'); }); };
+  D.setPadName = function (pad, name) {
+    var self = this, nm = String(name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 23), b = [0x02].concat(u16(pad));
+    for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
+    return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x02; }, 3000, 'nombre del pad'); });
+  };
+  /* Ajustes de pad (set parameter 01 id): los mismos que edita la app oficial */
+  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, balance: 0x78 };
+  D.setPadParams = function (pad, prm) {
+    var self = this, P = S4.PARAM;
+    return this.op(async function () {
+      for (var k in prm) { if (!(k in P) || prm[k] == null) continue; await self.setParam(P[k], pad, prm[k] | 0); }
+    });
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

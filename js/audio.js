@@ -1,8 +1,8 @@
 /* SP Live Head — motor de audio (Web Audio): muestras, disparo one-shot / gate / loop / reverse, cromático, tempo, swing */
 (function () {
   'use strict';
-  var SH = window.SH;
-  var AU = SH.audio = {};
+  var SPL = window.SPL;
+  var AU = SPL.audio = {};
   var ctx = null, master = null;
   var LOOKAHEAD = 0.12, TICK = 25;
   var RELEASE = 0.02;
@@ -29,70 +29,65 @@
 
   // ---------- muestras ----------
   AU.preparePad = async function (P, pad) {
-    if (pad.buf || pad.bufErr || !pad.sample) return;
-    var c = AU.ensure();
-    var f = SH.als.findSampleFile(P, pad.sample);
-    if (!f) { pad.bufErr = 'No se encuentra el archivo de la muestra (' + pad.sample.rel + ')'; return; }
+    if (pad.buf || !pad.data) return;
     try {
-      var ab = await f.async('arraybuffer');
-      var full = await c.decodeAudioData(ab);
-      var ratio = full.sampleRate / (pad.sample.sr || full.sampleRate);
-      var s = Math.max(0, Math.round(pad.sample.start * ratio));
-      var e = Math.min(full.length, Math.round((pad.sample.end + 1) * ratio));
-      if (!(e > s)) { s = 0; e = full.length; }
-      var len = e - s, ch = full.numberOfChannels;
-      var buf = c.createBuffer(ch, len, full.sampleRate), rev = c.createBuffer(ch, len, full.sampleRate);
-      for (var i = 0; i < ch; i++) {
-        var src = full.getChannelData(i).subarray(s, e);
-        buf.getChannelData(i).set(src);
-        var r = rev.getChannelData(i);
-        for (var j = 0; j < len; j++) r[j] = src[len - 1 - j];
-      }
-      pad.buf = buf; pad.revBuf = rev;
+      var full = await SPL.model.decode(pad.data, pad.sr);
+      var ch = full.numberOfChannels, len = full.length;
+      var rev = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: full.sampleRate });
+      for (var i = 0; i < ch; i++) { var src = full.getChannelData(i), r = rev.getChannelData(i); for (var j = 0; j < len; j++) r[j] = src[len - 1 - j]; }
+      pad.buf = full; pad.revBuf = rev; pad.bufErr = null;
+      if (pad.frames !== len) { pad.frames = len; pad.end = Math.min(pad.end || len, len); if (!(pad.end > pad.start)) { pad.start = 0; pad.end = len; } }
     } catch (err) {
-      pad.bufErr = 'No se pudo decodificar «' + pad.sample.rel + '»: ' + (err && err.message || err);
+      pad.bufErr = 'No se pudo decodificar la muestra de ' + pad.id + ': ' + (err && err.message || err);
       console.warn(pad.bufErr);
     }
   };
-
+  AU.invalidate = function (pad) { pad.buf = null; pad.revBuf = null; };
   AU.prepareAll = async function (P, onProgress) {
-    var list = P.pads.filter(function (p) { return p.sample; }), n = 0;
-    for (var i = 0; i < list.length; i++) {
-      await AU.preparePad(P, list[i]);
-      n++;
-      if (onProgress) onProgress(n, list.length);
-    }
+    var list = P.pads.filter(function (p) { return p.data && !p.buf; }), n = 0;
+    for (var i = 0; i < list.length; i++) { await AU.preparePad(P, list[i]); n++; if (onProgress) onProgress(n, list.length); }
   };
 
-  // ---------- una nota ----------
-  // c: contexto (en tiempo real o sin conexión), voices: {padId: voz} para el corte al repetir el pad
+  // ---------- una nota (con los ajustes del pad como en la SP: inicio/fin, bucle, nivel, panorama, tono, grupo de silencio) ----------
+  function choke(voices, key, when) {
+    var prev = voices[key];
+    if (!prev) return;
+    try { prev.g.gain.cancelScheduledValues(when); prev.g.gain.setTargetAtTime(0, when, 0.004); prev.src.stop(when + 0.03); } catch (e) { /* ya parada */ }
+    delete voices[key];
+  }
   function playNote(c, dest, voices, pad, semis, when, durSec, vel, forceHold) {
     var buf = pad.reverse ? pad.revBuf : pad.buf;
     if (!buf) return null;
-    var prev = voices[pad.id];
-    if (prev) {
-      try { prev.g.gain.cancelScheduledValues(when); prev.g.gain.setTargetAtTime(0, when, 0.004); prev.src.stop(when + 0.03); } catch (e) { /* ya parada */ }
-    }
-    var src = c.createBufferSource(), g = c.createGain();
+    choke(voices, pad.id, when);
+    if (pad.mute) Object.keys(voices).forEach(function (k) { var v = voices[k]; if (v && v.mute === pad.mute && k !== pad.id) choke(voices, k, when); });
+    var sr = buf.sampleRate, F = buf.length;
+    var s = Math.max(0, Math.min(F - 1, pad.start | 0)), e = Math.max(s + 1, Math.min(F, pad.end || F)), lt = Math.max(s, Math.min(e - 1, pad.loopTop | 0));
+    var off, len, ls, le;
+    if (pad.reverse) { off = (F - e) / sr; len = (e - s) / sr; ls = (F - e) / sr; le = (F - lt) / sr; }
+    else { off = s / sr; len = (e - s) / sr; ls = lt / sr; le = e / sr; }
+    var src = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
     src.buffer = buf;
-    src.playbackRate.value = Math.pow(2, semis / 12);
-    var vg = SH.clamp(vel / 127, 0.02, 1);
+    var rate = Math.pow(2, (semis + (pad.pitch || 0) + (pad.fine || 0) / 100) / 12);
+    src.playbackRate.value = rate;
+    var vg = SPL.clamp(vel / 127, 0.02, 1) * SPL.clamp((pad.level == null ? 127 : pad.level) / 127, 0, 1);
     g.gain.setValueAtTime(vg, when);
-    src.connect(g); g.connect(dest);
+    src.connect(g);
+    if (pan) { pan.pan.value = SPL.clamp((pad.pan || 0) / 50, -1, 1); g.connect(pan); pan.connect(dest); } else g.connect(dest);
     var mode = pad.mode;
-    if (mode === 'loop') { src.loop = true; src.loopStart = 0; src.loopEnd = buf.duration; }
-    src.start(when);
+    if (mode === 'loop') { src.loop = true; src.loopStart = ls; src.loopEnd = le; src.start(when, off); }
+    else src.start(when, off, len);
     if (mode !== 'oneshot' && !forceHold && durSec != null) {
       var endT = when + Math.max(durSec, 0.005);
       g.gain.setValueAtTime(vg, endT);
       g.gain.linearRampToValueAtTime(0, endT + RELEASE);
       src.stop(endT + RELEASE + 0.005);
     }
-    var v = { src: src, g: g };
+    var v = { src: src, g: g, mute: pad.mute || 0, t0: when, rate: rate, sr: sr, from: pad.reverse ? e : s, dir: pad.reverse ? -1 : 1, s: s, e: e, lt: lt, loop: mode === 'loop', rev: !!pad.reverse };
     voices[pad.id] = v;
-    src.onended = function () { if (voices[pad.id] === v) delete voices[pad.id]; try { g.disconnect(); } catch (e) { /* nada */ } };
+    src.onended = function () { if (voices[pad.id] === v) delete voices[pad.id]; try { g.disconnect(); if (pan) pan.disconnect(); } catch (e) { /* nada */ } };
     return v;
   }
+  AU._playNote = playNote;
 
   // ---------- swing (deformación del tiempo dentro de cada par de rejilla) ----------
   AU.swingTime = function (t, g, pct) {
@@ -109,9 +104,10 @@
       var pad = P.padById[T.padId];
       return pad ? { pad: pad, semis: n.k - 60 } : null;
     }
-    var pi = SH.als.padIndexFromNote(n.k);
+    var pi = SPL.model.padIndexFromNote(n.k);
     if (pi < 0) return null;
-    var pd = P.padById[SH.padLabel(T.bank || 'A', pi)];
+    var pd = P.padById[SPL.model.padLabel(T.bank || 'A', pi)];
+    if (pd && pd.chromatic) return null;
     return pd ? { pad: pd, semis: 0 } : null;
   }
   AU.resolve = resolve;
@@ -188,11 +184,21 @@
 
   // ---------- previsualización de un pad (clic en el pad) ----------
   var prevVoices = {};
-  AU.previewStart = function (pad, semis) {
+  AU.previewStart = function (pad, semis, vel) {
     if (!pad.buf) return;
     var c = AU.ensure();
-    var v = playNote(c, master, prevVoices, pad, semis || 0, c.currentTime + 0.005, null, 112, true);
+    var v = playNote(c, master, prevVoices, pad, semis || 0, c.currentTime + 0.005, null, vel || 112, true);
     return v;
+  };
+  AU.previewStopAll = function () { Object.keys(prevVoices).forEach(function (k) { choke(prevVoices, k, ctx ? ctx.currentTime : 0); }); };
+  AU.previewPos = function (pad) {             // posición (fotograma) de la previsualización que suena, para el cursor del editor
+    var v = prevVoices[pad.id]; if (!v || !ctx || v.t0 == null) return -1;
+    var el = (ctx.currentTime - v.t0) * v.rate * v.sr; if (el < 0) return v.from;
+    var span = v.e - v.s;
+    if (!v.loop) { if (el > span) return -1; return v.rev ? v.e - el : v.s + el; }
+    if (el <= span) return v.rev ? v.e - el : v.s + el;
+    var lp = Math.max(1, v.e - v.lt), x = (el - span) % lp;
+    return v.rev ? v.e - x : v.lt + x;
   };
   AU.previewStop = function (pad) {
     var v = prevVoices[pad.id];
@@ -237,7 +243,7 @@
     out.setUint32(28, sr * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); s(36, 'data'); out.setUint32(40, len * ch * 2, true);
     var o = 44, data = [];
     for (var c = 0; c < ch; c++) data.push(ab.getChannelData(c));
-    for (var i = 0; i < len; i++) for (var k = 0; k < ch; k++) { var v = SH.clamp(data[k][i], -1, 1); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; }
+    for (var i = 0; i < len; i++) for (var k = 0; k < ch; k++) { var v = SPL.clamp(data[k][i], -1, 1); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; }
     return new Blob([out.buffer], { type: 'audio/wav' });
   };
 })();

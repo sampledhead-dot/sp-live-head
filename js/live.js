@@ -1,0 +1,263 @@
+/* SP Live Head — Ableton Live 12 ⇄ modelo de la app.
+ *  exportZip(P): genera el proyecto de Live (zip con «<nombre> Project/<nombre>.als» + Samples/Imported/*.wav) a partir de la
+ *  plantilla embebida (template.js), con la misma lógica que el conversor sp404_to_als.py y los ajustes de pad de la v2:
+ *  inicio/fin, punto de bucle, nivel, panorama, tono, grupo de silencio (choke), ONE SHOT/GATE/LOOP y REVERSE.
+ *  importZip(buffer): abre un zip de Live con esa estructura (als.js) y lo pasa al modelo.
+ *  Regla: Live 12.4 se cierra con un set de una sola escena → siempre ≥ 2 escenas (relleno «(vacia)»).
+ */
+(function () {
+  'use strict';
+  var SPL = window.SPL, M = SPL.model, A = SPL.als;
+  var L = SPL.live = {};
+  var kids = A.kids, sub = A.sub, setv = A.setVal, fmt = A.fmt, val = A.val;
+  var COLORS = [10, 9, 6, 14, 25, 3];
+
+  function desc(el, tag) { return el.getElementsByTagName(tag)[0] || null; }
+  function setIn(el, tag, path, v) { var d = desc(el, tag); if (!d) throw new Error('Falta «' + tag + '» en la plantilla'); return setv(d, path, v); }
+  function trySet(el, path, v) { var e = sub(el, path); if (e) e.setAttribute('Value', String(v)); return !!e; }
+  function clone(e) { return e.cloneNode(true); }
+  function ce(doc, tag, attrs) { var e = doc.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  L.levelToDb = function (lv) { return lv <= 0 ? -36 : clamp(-12 + 20 * Math.log10(lv / 127), -36, 36); };   // SP 127 = volumen por defecto de Simpler (−12 dB)
+  L.dbToLevel = function (db) { return db <= -35.9 ? 0 : clamp(Math.round(127 * Math.pow(10, (db + 12) / 20)), 0, 127); };
+
+  function setSample(owner, pad) {
+    var part = desc(owner, 'MultiSamplePart');
+    var fr = sub(part, 'SampleRef/FileRef');
+    setv(fr, 'RelativePathType', 1);
+    setv(fr, 'RelativePath', 'Samples/Imported/' + pad.wav);
+    setv(fr, 'Path', 'Samples/Imported/' + pad.wav);
+    setv(fr, 'OriginalFileSize', pad.data.length);
+    setv(fr, 'OriginalCrc', 0);
+    var sr = sub(part, 'SampleRef');
+    setv(sr, 'LastModDate', Math.floor(Date.now() / 1000));
+    setv(sr, 'DefaultDuration', pad.frames);
+    setv(sr, 'DefaultSampleRate', pad.sr);
+    var s = clamp(pad.start | 0, 0, pad.frames - 1), e = clamp(pad.end | 0, s + 1, pad.frames), lt = clamp(pad.loopTop | 0, s, e - 1);
+    setv(part, 'SampleStart', s);
+    setv(part, 'SampleEnd', e - 1);
+    setv(part, 'SustainLoop/Start', pad.mode === 'loop' ? lt : s); setv(part, 'SustainLoop/End', e - 1);
+    setv(part, 'ReleaseLoop/Start', s); setv(part, 'ReleaseLoop/End', e - 1);
+    return part;
+  }
+  // nivel, panorama y tono (mismas rutas en Simpler y en Sampler)
+  function setTone(dev, pad) {
+    trySet(dev, 'VolumeAndPan/Volume/Manual', fmt(L.levelToDb(pad.level == null ? 127 : pad.level)));
+    trySet(dev, 'VolumeAndPan/Panorama/Manual', fmt(clamp((pad.pan || 0) / 50, -1, 1)));
+    trySet(dev, 'Pitch/TransposeKey/Manual', clamp(pad.pitch | 0, -48, 48));
+    trySet(dev, 'Pitch/TransposeFine/Manual', fmt(clamp(pad.fine || 0, -50, 50)));
+  }
+
+  function buildNotes(doc, clip, notes) {
+    var per = {};
+    notes.forEach(function (n) { (per[n.k] = per[n.k] || []).push([n.t, Math.max(n.d, 0.01), clamp(Math.round(n.v), 1, 127)]); });
+    var nt = sub(clip, 'Notes'), kts = sub(nt, 'KeyTracks');
+    kids(kts).forEach(function (c) { kts.removeChild(c); });
+    var nid = 1, total = 0;
+    Object.keys(per).map(Number).sort(function (a, b) { return a - b; }).forEach(function (key, ki) {
+      var evs = per[key].sort(function (a, b) { return a[0] - b[0]; });
+      var kt = ce(doc, 'KeyTrack', { Id: ki }), ne = ce(doc, 'Notes', {});
+      kt.appendChild(ne); kts.appendChild(kt);
+      evs.forEach(function (e) { ne.appendChild(ce(doc, 'MidiNoteEvent', { Time: fmt(e[0]), Duration: fmt(e[1]), Velocity: String(e[2]), OffVelocity: '64', NoteId: nid })); nid++; total++; });
+      kt.appendChild(ce(doc, 'MidiKey', { Value: key }));
+    });
+    var g = sub(nt, 'NoteIdGenerator'); if (g && g.hasAttribute('Value')) g.setAttribute('Value', String(nid));
+    return total;
+  }
+  function renumber(elems, start) {
+    var n = start;
+    elems.forEach(function (el) {
+      var mp = {}, all = [el].concat(Array.prototype.slice.call(el.getElementsByTagName('*')));
+      all.forEach(function (e) { if (A.isPtr(e)) { if (!(e.getAttribute('Id') in mp)) mp[e.getAttribute('Id')] = n; e.setAttribute('Id', String(n)); n++; } });
+      all.forEach(function (e) { if (e.tagName === 'PointeeId' && (e.getAttribute('Value') in mp)) e.setAttribute('Value', String(mp[e.getAttribute('Value')])); });
+    });
+    return n;
+  }
+  function tsId(num, den) { return 99 * Math.round(Math.log2(den)) + (num - 1); }
+  // notas limpias para Live: sin duplicados ni solapes en la misma tecla, dentro del clip
+  function clean(list, Lb) { return SPL.sp.cleanNotes(list.filter(function (n) { return n.t >= 0 && n.t < Lb - 1e-9; }).map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }), Lb); }
+
+  /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
+  L.exportZip = async function (P, opts) {
+    opts = opts || {};
+    var name = opts.name || M.cleanName(P.name || 'SP Live Head');
+    SPL.step('Preparando la plantilla de Live');
+    var tplRaw = Uint8Array.from(atob(window.SPL_TEMPLATE_B64), function (c) { return c.charCodeAt(0); });
+    var doc = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(await A.gunzip(tplRaw)), 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('La plantilla interna de Live no es un XML válido.');
+    var ls = doc.getElementsByTagName('LiveSet')[0], tracks = sub(ls, 'Tracks'), tk = kids(tracks);
+    var tDrum = clone(tk[2]), tSamp = clone(tk[1]), brTpl = clone(desc(tDrum, 'DrumBranch'));
+    var slotsTpl = kids(sub(tDrum, 'DeviceChain/MainSequencer/ClipSlotList'), 'ClipSlot');
+    var slotEmpty = clone(slotsTpl[5]), slotClip = clone(slotsTpl[0]), sceneTpl = clone(kids(sub(ls, 'Scenes'))[0]);
+    kids(tracks).forEach(function (c) { tracks.removeChild(c); });
+
+    M.tracks(P);
+    var pads = P.pads.filter(M.hasSound), pat = P.patterns.slice().sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    if (!pat.length) throw new Error('El proyecto no tiene patrones.');
+    var nsc = Math.max(pat.length, 2), spec = [], used = {};
+    pads.forEach(function (p) { var nm = p.wav || (p.id + '.wav'); if (used[nm]) nm = p.id + '_' + Object.keys(used).length + '.wav'; used[nm] = p; p.wav = nm; });
+
+    P.tracks.forEach(function (T, ti) {
+      var color = COLORS[ti % COLORS.length], tr, nm;
+      if (T.kind === 'drum') {
+        tr = clone(tDrum);
+        var dev = desc(tr, 'DrumGroupDevice'), brs = sub(dev, 'Branches');
+        kids(brs).forEach(function (c) { brs.removeChild(c); });
+        pads.filter(function (p) { return p.bank === T.bank && !p.chromatic; }).forEach(function (p, k) {
+          var br = clone(brTpl);
+          br.setAttribute('Id', String(k));
+          var bn = p.id + ' ' + String(p.name || '').replace(/"/g, '').trim().slice(0, 24);
+          setv(br, 'Name/EffectiveName', bn); setv(br, 'Name/UserName', bn);
+          setv(br, 'BranchInfo/ReceivingNote', 128 - M.padNote(p.index));
+          trySet(br, 'BranchInfo/ChokeGroup', clamp(p.mute | 0, 0, 16));
+          setSample(br, p);
+          var sim = desc(br, 'OriginalSimpler');
+          setTone(sim, p);
+          if (p.reverse) setv(sim, 'Player/Reverse/Manual', 'true');
+          if (p.mode === 'gate') setv(sim, 'VolumeAndPan/OneShotEnvelope/SustainMode/Manual', '1');
+          if (p.mode === 'loop') {
+            setv(sim, 'Globals/PlaybackMode', '0');
+            setv(sim, 'Player/LoopModulators/LoopOn/Manual', 'true');
+            setv(sim, 'VolumeAndPan/Envelope/ReleaseTime/Manual', '50.0000038');
+          }
+          setv(br, 'Color', color);
+          brs.appendChild(br);
+        });
+        nm = 'Banco ' + T.bank;
+      } else {
+        var p = P.padById[T.padId];
+        tr = clone(tSamp);
+        var ms = desc(tr, 'MultiSampler');
+        var part = setSample(ms, p);
+        setv(part, 'Name', p.wav.replace(/\.wav$/i, ''));
+        setv(part, 'RootKey', 60);
+        setTone(ms, p);
+        if (p.reverse) setv(ms, 'Player/Reverse/Manual', 'true');
+        if (p.mode === 'loop') setv(ms, 'Player/LoopModulators/LoopOn/Manual', 'true');
+        nm = p.id + ' ' + String(p.name || '').replace(/"/g, '').trim().slice(0, 24) + ' (cromático)';
+      }
+      setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', color);
+      spec.push({ T: T, tr: tr });
+    });
+
+    var totalNotes = 0;
+    spec.forEach(function (S, ti) {
+      var tr = S.tr, T = S.T;
+      tr.setAttribute('Id', String(20 + ti));
+      var sl = sub(tr, 'DeviceChain/MainSequencer/ClipSlotList');
+      kids(sl).forEach(function (c) { sl.removeChild(c); });
+      pat.forEach(function (p, si) {
+        var Lb = p.beats, notes = clean(p.clips[T.idx] || [], Lb);
+        if (T.kind === 'chrom') {
+          var pd = P.padById[T.padId];
+          if (pd.mode === 'oneshot') {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)
+            var sec = (pd.end - pd.start) / pd.sr;
+            notes = notes.map(function (n) { var d = sec * p.bpm / 60 / Math.pow(2, (n.k - 60 + pd.pitch + pd.fine / 100) / 12); return { t: n.t, d: Math.max(0.01, Math.min(d, Lb - n.t)), v: n.v, k: n.k }; });
+          }
+        }
+        var slot;
+        if (notes.length) {
+          slot = clone(slotClip); slot.setAttribute('Id', String(si));
+          var clip = sub(slot, 'ClipSlot/Value/MidiClip'); clip.setAttribute('Id', '0');
+          setv(clip, 'CurrentStart', 0); setv(clip, 'CurrentEnd', fmt(Lb));
+          [['LoopStart', 0], ['LoopEnd', fmt(Lb)], ['OutMarker', fmt(Lb)], ['HiddenLoopStart', 0], ['HiddenLoopEnd', fmt(Lb)]].forEach(function (kv) { setv(clip, 'Loop/' + kv[0], kv[1]); });
+          setv(clip, 'Name', p.id + ' ' + p.bpm.toFixed(1) + ' BPM');
+          setv(clip, 'Color', sub(tr, 'Color').getAttribute('Value'));
+          setv(clip, 'TimeSignature/TimeSignatures/RemoteableTimeSignature/Numerator', p.tsNum);
+          trySet(clip, 'TimeSignature/TimeSignatures/RemoteableTimeSignature/Denominator', p.tsDen);
+          totalNotes += buildNotes(doc, clip, notes);
+        } else { slot = clone(slotEmpty); slot.setAttribute('Id', String(si)); }
+        sl.appendChild(slot);
+      });
+      while (kids(sl).length < nsc) { var s2 = clone(slotEmpty); s2.setAttribute('Id', String(kids(sl).length)); sl.appendChild(s2); }
+      tracks.appendChild(tr);
+    });
+
+    var sc = sub(ls, 'Scenes');
+    kids(sc).forEach(function (c) { sc.removeChild(c); });
+    pat.forEach(function (p, si) {
+      var s = clone(sceneTpl); s.setAttribute('Id', String(si));
+      var odd = !(p.tsNum === 4 && p.tsDen === 4);
+      setv(s, 'Name', p.id + ' · ' + p.bpm.toFixed(1) + ' BPM' + (odd ? ' · ' + p.tsNum + '/' + p.tsDen : ''));
+      setv(s, 'Tempo', fmt(p.bpm)); setv(s, 'IsTempoEnabled', 'true');
+      setv(s, 'TimeSignatureId', tsId(p.tsNum, p.tsDen)); setv(s, 'IsTimeSignatureEnabled', 'true');
+      sc.appendChild(s);
+    });
+    var fillers = 0;
+    while (kids(sc).length < nsc) {
+      var s = clone(sceneTpl); s.setAttribute('Id', String(kids(sc).length));
+      setv(s, 'Name', '(vacia)'); setv(s, 'IsTempoEnabled', 'false'); setv(s, 'IsTimeSignatureEnabled', 'false');
+      sc.appendChild(s); fillers++;
+    }
+    Array.prototype.slice.call(ls.getElementsByTagName('ClipSlotList')).forEach(function (l) {
+      var k = kids(l);
+      while (k.length > nsc) l.removeChild(k.pop());
+      while (k.length < nsc) { var c = clone(k[k.length - 1]); c.setAttribute('Id', String(k.length)); l.appendChild(c); k.push(c); }
+    });
+    var bpm0 = pat[0].bpm, main = sub(ls, 'MainTrack');
+    setv(main, 'DeviceChain/Mixer/Tempo/Manual', fmt(bpm0));
+    kids(sub(main, 'AutomationEnvelopes/Envelopes'), 'AutomationEnvelope').forEach(function (env) {
+      var pid = sub(env, 'EnvelopeTarget/PointeeId');
+      if (pid && pid.getAttribute('Value') === '8') kids(sub(env, 'Automation/Events'), 'FloatEvent').forEach(function (fe) { fe.setAttribute('Value', fmt(bpm0)); });
+    });
+    setv(ls, 'Transport/CurrentTime', 0);
+    Array.prototype.slice.call(ls.getElementsByTagName('LastPresetRef')).forEach(function (lp) { var v = sub(lp, 'Value'); if (v) kids(v).forEach(function (c) { v.removeChild(c); }); });
+    setv(ls, 'NextPointeeId', renumber(kids(tracks), 30000));
+
+    SPL.step('Empaquetando el proyecto de Live');
+    var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(doc.documentElement) + '\n';
+    var zip = new JSZip(), prj = name + ' Project/';
+    zip.file(prj + name + '.als', await A.gzip(new TextEncoder().encode(xml)));
+    pads.forEach(function (p) { zip.file(prj + 'Samples/Imported/' + p.wav, p.data); });
+    var blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 }, mimeType: 'application/zip' });
+    return { blob: blob, name: name, notes: totalNotes, scenes: nsc, fillers: fillers, tracks: spec.length };
+  };
+
+  /* zip de Live (con la estructura del conversor) → modelo */
+  L.importZip = async function (buf, fileName) {
+    var O = await A.open(buf, fileName);
+    var P = { v: 2, name: (fileName || 'Proyecto').replace(/\.zip$/i, '').replace(/-editado$/i, '').replace(/ Project$/i, ''), origin: 'Ableton Live',
+      pads: [], padById: {}, patterns: [], tracks: [], warnings: O.warnings.slice() };
+    for (var i = 0; i < O.pads.length; i++) {
+      var op = O.pads[i];
+      if (!op.sample) continue;
+      var f = A.findSampleFile(O, op.sample);
+      if (!f) { P.warnings.push('No se encuentra la muestra de ' + op.id + ' (' + op.sample.rel + ').'); continue; }
+      var raw = await f.async('uint8array'), info = M.parseWav(raw), pad = M.newPad(P, op.id);
+      pad.name = op.name || op.id;
+      if (info && info.format === 1 && info.bits === 16 && info.ch <= 2) { pad.data = raw; pad.sr = info.sr; pad.ch = info.ch; pad.frames = info.frames; }
+      else {
+        try { var ab = await M.decode(raw); M.setPadAudio(pad, ab, pad.name); } catch (e) { P.warnings.push('Muestra de ' + op.id + ' no decodificada: ' + e.message); M.removePad(P, op.id); continue; }
+      }
+      var ratio = (op.sample.sr && pad.sr) ? pad.sr / op.sample.sr : 1;
+      pad.start = clamp(Math.round(op.sample.start * ratio), 0, pad.frames - 1);
+      pad.end = clamp(Math.round((op.sample.end + 1) * ratio), pad.start + 1, pad.frames);
+      pad.loopTop = pad.start;
+      pad.mode = op.mode; pad.reverse = op.reverse; pad.chromatic = !!op.chromatic;
+      var dev = op.simpler || op.chromNode;
+      if (dev) {
+        var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);
+        var pan = Number(val(dev, 'VolumeAndPan/Panorama/Manual')); if (isFinite(pan)) pad.pan = Math.round(clamp(pan, -1, 1) * 50);
+        var tk = Number(val(dev, 'Pitch/TransposeKey/Manual')); if (isFinite(tk)) pad.pitch = clamp(Math.round(tk), -12, 12);
+        var tf = Number(val(dev, 'Pitch/TransposeFine/Manual')); if (isFinite(tf)) pad.fine = clamp(Math.round(tf), -100, 100);
+        var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
+        if (pad.mode === 'loop' && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);
+      }
+      if (op.branch) { var ch = Number(val(op.branch, 'BranchInfo/ChokeGroup')); if (ch > 0 && ch <= 10) pad.mute = ch; }
+      pad.wav = op.id + '_' + M.cleanName(pad.name) + '.wav';
+    }
+    O.patterns.forEach(function (op) {
+      var pat = { id: op.id, bpm: op.bpm, tsNum: op.tsNum, tsDen: op.tsDen, beats: op.beats, clips: {} };
+      O.tracks.forEach(function (T) {
+        var key = T.kind === 'chrom' ? T.padId : T.bank;
+        var list = op.clips[T.idx] || [];
+        if (list.length && key) pat.clips[key] = (pat.clips[key] || []).concat(list.map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }));
+      });
+      P.patterns.push(pat);
+    });
+    if (!P.patterns.length) M.newPattern(P, 'A01', null);
+    P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    M.tracks(P);
+    return P;
+  };
+})();

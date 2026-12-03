@@ -1,0 +1,17 @@
+{
+ "id": "splivehead",
+ "name": "SP Live Head",
+ "short_name": "SP Live Head",
+ "description": "Proyectos de la SP-404MK2: abrir (archivo o USB), editar pads y patrones como en la SP, exportar a WAV/MP3 y a Ableton Live 12",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#1b1712",
+ "theme_color": "#1b1712",
+ "icons": [
+  { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+  { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+  { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+ ]
+}

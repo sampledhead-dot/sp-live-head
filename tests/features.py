@@ -2,7 +2,7 @@
 import sys, os, io, zipfile, subprocess, tempfile, shutil, struct
 from playwright.sync_api import sync_playwright
 
-ROOT = os.environ.get("SH_INDEX") or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "www", "index.html"))
+ROOT = os.environ.get("SH_INDEX") or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html"))
 ZIP = "/tmp/PROJECT_demo_sh.zip"
 VALID = "/home/claude/scripts/als_validate.py"
 fails = []
@@ -28,24 +28,24 @@ with sync_playwright() as p:
     pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
     pg.goto("file://" + ROOT)
     pg.set_input_files("#file", ZIP)
-    pg.wait_for_function("SH.state.P && SH.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-    n_pats = pg.evaluate("() => SH.state.P.patterns.length")
+    pg.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
+    n_pats = pg.evaluate("() => SPL.state.P.patterns.length")
     print("== Guardar dentro de la app ==")
     check(n_pats == 9, "proyecto de la SP con 9 patrones abierto")
     # una edición reconocible: nota nueva en A03 pista 0 y pad C01 en LOOP
-    pg.evaluate("""() => { const P = SH.state.P, pat = P.patterns.find(p => p.id === 'A03'); SH.state.pat = pat;
-      pat.clips[0].push({t: 7.5, d: 0.25, v: 99, k: 40}); P.padById['C01'].mode = 'loop'; P.padById['C01'].dirty = true; SH.modified = true; }""")
+    pg.evaluate("""() => { const P = SPL.state.P, pat = P.patterns.find(p => p.id === 'A03'); SPL.state.pat = pat;
+      pat.clips['A'].push({t: 7.5, d: 0.25, v: 99, k: 40}); P.padById['C01'].mode = 'loop'; P.padById['C01'].dirty = true; SPL.modified = true; }""")
     pg.click("#btn-lib")
     check(pg.is_visible("#modal"), "«Mis proyectos» abre la ventana")
     pg.fill("#modal-body input[type=text]", "Prueba demo")
     pg.click("#modal-body button.primary")
     pg.wait_for_function("document.querySelector('#modal').hidden", timeout=30000)
-    rec = pg.evaluate("async () => { const l = await SH.lib.list(); return l.map(r => [r.name, r.patterns, r.pads, r.origin, r.size]); }")
+    rec = pg.evaluate("async () => { const l = await SPL.lib.list(); return l.map(r => [r.name, r.patterns, r.pads, r.origin, r.size]); }")
     check(len(rec) == 1 and rec[0][0] == "Prueba demo" and rec[0][1] == 9, "queda guardado en la biblioteca: %s" % rec)
-    check(pg.evaluate("() => SH.modified") is False, "tras guardar ya no está «modificado»")
+    check(pg.evaluate("() => SPL.modified") is False, "tras guardar ya no está «modificado»")
     # guardar de nuevo con Ctrl+S sobrescribe el mismo
     pg.keyboard.press("Control+s"); pg.wait_for_timeout(1500)
-    check(pg.evaluate("async () => (await SH.lib.list()).length") == 1, "Ctrl+S sobrescribe, no duplica")
+    check(pg.evaluate("async () => (await SPL.lib.list()).length") == 1, "Ctrl+S sobrescribe, no duplica")
 
     # abrir en otra pestaña (recarga) y recuperar
     pg2 = ctx.new_page()
@@ -54,8 +54,8 @@ with sync_playwright() as p:
     pg2.click("#btn-lib")
     pg2.wait_for_selector(".projitem", timeout=10000)
     pg2.click(".projitem button:has-text('Abrir')")
-    pg2.wait_for_function("SH.state.P && SH.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-    d = pg2.evaluate("""() => { const P = SH.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.name, P.patterns.length, P.padById['C01'].mode, a.clips[0].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6 && n.v === 99), P.pads.filter(p => p.bufErr).length]; }""")
+    pg2.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
+    d = pg2.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.name, P.patterns.length, P.padById['C01'].mode, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6 && n.v === 99), P.pads.filter(p => p.bufErr).length]; }""")
     check(d[0] == "Prueba demo" and d[1] == 9, "reabrir desde la biblioteca: nombre y 9 patrones %s" % d[:2])
     check(d[2] == "loop" and d[3] is True, "se conservan las ediciones (nota nueva y C01 en LOOP)")
     check(d[4] == 0, "las muestras suenan tras reabrir")
@@ -81,7 +81,7 @@ with sync_playwright() as p:
     # A02: 8 beats a 75.3 BPM = 6.375 s (+ 1 s de cola)
     pat_secs = {n.split(" - ")[1].split(" ")[0]: (len(z.read(n)) - 44) / 4 / 44100 for n in nm}
     print("     duraciones:", {k: round(v, 3) for k, v in pat_secs.items()})
-    exp = pg2.evaluate("() => Object.fromEntries(['A02','A03'].map(id => { const p = SH.state.P.patterns.find(x => x.id === id); return [id, p.beats * 60 / p.bpm + 1]; }))")
+    exp = pg2.evaluate("() => Object.fromEntries(['A02','A03'].map(id => { const p = SPL.state.P.patterns.find(x => x.id === id); return [id, p.beats * 60 / p.bpm + 1]; }))")
     check(all(abs(pat_secs[k] - exp[k]) < 0.01 for k in exp), "la duración de cada WAV = compases + cola %s" % {k: round(v, 3) for k, v in exp.items()})
     peak = max(abs(x) for x in struct.unpack("<%dh" % 20000, w[44 + 2 * 44100: 44 + 2 * 44100 + 40000]))
     check(peak > 500, "el WAV tiene sonido (pico %d)" % peak)
@@ -102,7 +102,7 @@ with sync_playwright() as p:
     print("     ffprobe:", r.stdout.replace("\n", " | ") or r.stderr[:100])
     if r.returncode == 0:
         dur = float([l for l in r.stdout.splitlines() if l.startswith("duration=")][0].split("=")[1])
-        cur = pg2.evaluate("() => { const p = SH.state.pat; return p.beats * 60 / p.bpm + 1.5; }")
+        cur = pg2.evaluate("() => { const p = SPL.state.pat; return p.beats * 60 / p.bpm + 1.5; }")
         check(abs(dur - cur) < 0.15, "el MP3 dura %.2f s (esperado %.2f)" % (dur, cur))
     # unir varias en un solo WAV
     pg2.click("#btn-wav")
@@ -124,12 +124,52 @@ with sync_playwright() as p:
     check(rr.returncode == 0 and "FALLO" not in rr.stdout, "el .als exportado pasa el validador %s" % rr.stdout[-120:])
     check(any(n.endswith(".wav") for n in zipfile.ZipFile(io.BytesIO(lz)).namelist()), "el zip lleva las muestras")
 
+    print("== Archivo del proyecto (.splive), proyecto nuevo y compatibilidad v1.1 ==")
+    with pg2.expect_download(timeout=60000) as dl5:
+        pg2.evaluate("() => { const it = [...document.querySelectorAll('.shm-it')]; return it.length; }")
+        pg2.click("#btn-menu"); pg2.click(".shm summary:has-text('Proyecto')") if not pg2.is_visible(".shm-it:has-text('Descargar archivo')") else None
+        pg2.click(".shm-it:has-text('Descargar archivo del proyecto')")
+    name5, sp = read_dl(dl5.value)
+    check(name5.endswith(".splive") and zipfile.ZipFile(io.BytesIO(sp)).read("project.json")[:1] == b"{", "menú ☰ → descargar .splive (%s, %d KB)" % (name5, len(sp) // 1024))
+    pg3 = ctx.new_page(); pg3.on("pageerror", lambda e: errs.append(str(e))); pg3.on("dialog", lambda d: d.accept())
+    pg3.goto("file://" + ROOT)
+    open("/tmp/reabrir.splive", "wb").write(sp)
+    pg3.set_input_files("#file", "/tmp/reabrir.splive")
+    pg3.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
+    same = pg3.evaluate("""() => { const P = SPL.state.P, a = P.patterns.find(p => p.id === 'A03'); return [P.patterns.length, P.padById['C01'].mode, a.clips['A'].some(n => n.k === 40 && Math.abs(n.t - 7.5) < 1e-6), P.pads.filter(p => p.buf).length]; }""")
+    check(same == [9, "loop", True, 20], "abrir el .splive descargado recupera todo %s" % same)
+    # proyecto nuevo + cargar un audio en un pad (WAV generado)
+    import struct, math
+    sr = 44100; n = sr // 2
+    pcm = b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 220 * i / sr))) for i in range(n))
+    wav = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm
+    open("/tmp/la.wav", "wb").write(wav)
+    pg3.click("#btn-menu"); pg3.wait_for_selector(".shm-ov.on")
+    if not pg3.is_visible(".shm-it:has-text('Proyecto nuevo')"): pg3.click(".shm summary:has-text('Proyecto')")
+    pg3.click(".shm-it:has-text('Proyecto nuevo')")
+    pg3.wait_for_function("SPL.state.P && SPL.state.P.name === 'Proyecto nuevo'", timeout=10000)
+    pg3.evaluate("SPL.ui.selectPad('B03')")
+    pg3.wait_for_selector("#pad-editor button:has-text('Cargar audio')")
+    with pg3.expect_file_chooser() as fc:
+        pg3.click("#pad-editor button:has-text('Cargar audio')")
+    fc.value.set_files("/tmp/la.wav")
+    pg3.wait_for_function("SPL.state.P.padById['B03'] && SPL.state.P.padById['B03'].buf", timeout=10000)
+    b3 = pg3.evaluate("(() => { const p = SPL.state.P.padById['B03']; return [p.name, p.frames, p.sr, p.ch, SPL.state.P.tracks.map(t => t.idx)]; })()")
+    check(b3 == ["la", n, sr, 1, ["B"]], "proyecto nuevo + cargar un WAV en B03 (sin remuestrear) crea la pista Banco B %s" % b3)
+    # biblioteca con un registro de la v1.1 (zip de Live, sin kind)
+    pg3.evaluate("""async () => { const r = await SPL.live.exportZip(SPL.state.P); await SPL.lib.put({ id: 'viejo', name: 'De la v1.1', savedAt: Date.now(), size: r.blob.size, origin: 'Ableton Live', patterns: 1, pads: 1, blob: r.blob }); SPL.modified = false; }""")
+    pg3.click("#btn-lib"); pg3.wait_for_selector(".projitem:has-text('De la v1.1')")
+    pg3.click(".projitem:has-text('De la v1.1') button:has-text('Abrir')")
+    pg3.wait_for_function("SPL.state.P && SPL.state.P.name === 'De la v1.1' && SPL.state.P.padById['B03']", timeout=20000)
+    check(pg3.evaluate("SPL.state.P.padById['B03'].frames") == n, "un proyecto guardado con la v1.1 (zip de Live) se sigue abriendo")
+    pg3.evaluate("SPL.lib.del('viejo')"); pg3.close()
+
     print("== Borrar de la biblioteca ==")
     pg2.click("#btn-lib")
     pg2.wait_for_selector(".projitem")
     pg2.click(".projitem button.danger"); pg2.click(".projitem button.danger")
     pg2.wait_for_timeout(600)
-    check(pg2.evaluate("async () => (await SH.lib.list()).length") == 0, "borrar (con confirmación) vacía la biblioteca")
+    check(pg2.evaluate("async () => (await SPL.lib.list()).length") == 0, "borrar (con confirmación) vacía la biblioteca")
     pg2.screenshot(path="/tmp/shot_lib.png")
     check(not errs, "sin errores de consola/página: %s" % errs[:3])
     br.close()

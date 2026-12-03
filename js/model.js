@@ -1,0 +1,250 @@
+/* SP Live Head — modelo del proyecto (v2): pads con su muestra y sus ajustes (como en la SP-404MK2), patrones y pistas.
+ *
+ *  P = { v:2, name, origin, pads:[Pad], padById:{}, patterns:[Pattern], tracks:[Track], warnings:[] }
+ *  Pad = { id:'A13', bank:'A', index:12, name, wav:'A13_nombre.wav', data:Uint8Array (WAV 16 bit), sr, ch, frames,
+ *          start, end, loopTop (fotogramas; end exclusivo), mode:'oneshot'|'gate'|'loop', reverse, level 0–127, pan −50…50,
+ *          pitch −12…12, fine −100…100, mute 0–10 (grupo de silencio), chromatic (se toca en una pista cromática) }
+ *  Pattern = { id:'A02', bpm, tsNum, tsDen, beats, clips:{ claveDePista: [{t,d,v,k}] } }
+ *  Track (derivada) = { idx:'A' (banco, Drum Rack) | 'B01' (pad cromático), kind:'drum'|'chrom', bank, padId, name, css }
+ *  Notas: en pistas de banco k = nota del pad (36–51, pad 13 = 36); en pistas cromáticas k = 60 + semitonos.
+ */
+(function () {
+  'use strict';
+  var SPL = window.SPL;
+  var M = SPL.model = {};
+  var BANKS = M.BANKS = 'ABCDEFGHIJ'.split('');
+  var COLORS = ['#ff8a3d', '#f2c14e', '#7bd389', '#4fc3f7', '#b39ddb', '#f48fb1', '#ffb74d', '#aed581', '#80cbc4', '#e57373'];
+
+  M.padLabel = function (bank, i) { return bank + String(i + 1).padStart(2, '0'); };
+  M.padNote = function (i) { return 36 + 4 * (3 - Math.floor(i / 4)) + (i % 4); };          // pad 13 (índice 12) = 36
+  M.padIndexFromNote = function (n) { var x = n - 36; if (x < 0 || x > 15) return -1; return (3 - Math.floor(x / 4)) * 4 + (x % 4); };
+  M.beatsPerBar = function (p) { return p.tsNum * 4 / p.tsDen; };
+  M.cmpId = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
+  M.cleanName = function (s) { s = String(s || '').replace(/[\\\/:*?"<>|]+/g, '_').replace(/^[ ._]+|[ ._]+$/g, ''); return s.slice(0, 40) || 'sin_nombre'; };
+
+  M.newProject = function (name) {
+    var P = { v: 2, name: name || 'Proyecto nuevo', origin: 'nuevo', pads: [], padById: {}, patterns: [], tracks: [], warnings: [] };
+    M.newPattern(P, 'A01', null);
+    M.tracks(P);
+    return P;
+  };
+
+  M.newPad = function (P, id) {
+    var bank = id[0], index = Number(id.slice(1)) - 1;
+    var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
+      start: 0, end: 0, loopTop: 0, mode: 'oneshot', reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      buf: null, revBuf: null, bufErr: null };
+    P.pads.push(pad); P.padById[id] = pad;
+    P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    return pad;
+  };
+  M.removePad = function (P, id) {
+    var pad = P.padById[id]; if (!pad) return;
+    delete P.padById[id];
+    P.pads = P.pads.filter(function (p) { return p !== pad; });
+  };
+  M.hasSound = function (pad) { return !!(pad && pad.data && pad.frames > 0); };
+
+  // ---------- pistas derivadas ----------
+  M.trackKeyForPad = function (pad) { return pad.chromatic ? pad.id : pad.bank; };
+  M.tracks = function (P) {
+    var T = [], banks = {};
+    P.pads.forEach(function (p) { if (M.hasSound(p) && !p.chromatic) banks[p.bank] = 1; });
+    // también los bancos con notas (aunque falte la muestra) para no perderlas de vista
+    P.patterns.forEach(function (pat) { Object.keys(pat.clips).forEach(function (k) { if (k.length === 1 && pat.clips[k].length) banks[k] = 1; }); });
+    BANKS.forEach(function (b, bi) { if (banks[b]) T.push({ idx: b, kind: 'drum', bank: b, padId: null, name: 'Banco ' + b, css: COLORS[bi] }); });
+    P.pads.forEach(function (p, i) {
+      if (p.chromatic) T.push({ idx: p.id, kind: 'chrom', bank: p.bank, padId: p.id, name: p.id + ' ' + (p.name || '') + ' (cromático)', css: COLORS[(BANKS.indexOf(p.bank) + 5) % 10] });
+    });
+    P.tracks = T;
+    return T;
+  };
+  M.trackByIdx = function (P, idx) { for (var i = 0; i < P.tracks.length; i++) if (P.tracks[i].idx === idx) return P.tracks[i]; return null; };
+
+  // ---------- patrones ----------
+  M.patternById = function (P, id) { for (var i = 0; i < P.patterns.length; i++) if (P.patterns[i].id === id) return P.patterns[i]; return null; };
+  M.newPattern = function (P, id, tpl) {
+    var p = { id: id, bpm: tpl ? tpl.bpm : 90, tsNum: tpl ? tpl.tsNum : 4, tsDen: tpl ? tpl.tsDen : 4, beats: 0, clips: {}, isNew: true };
+    p.beats = M.beatsPerBar(p) * 2;
+    P.patterns.push(p);
+    P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    return p;
+  };
+  M.deletePattern = function (P, pat) { P.patterns = P.patterns.filter(function (p) { return p !== pat; }); };
+
+  // ---------- pad cromático ⇄ banco: se pasan sus notas de una pista a otra ----------
+  M.setChromatic = function (P, pad, on) {
+    if (!!pad.chromatic === !!on) return;
+    var note = M.padNote(pad.index);
+    P.patterns.forEach(function (pat) {
+      if (on) {
+        var src = pat.clips[pad.bank] || [], keep = [], moved = [];
+        src.forEach(function (n) { if (n.k === note) moved.push({ t: n.t, d: n.d, v: n.v, k: 60 }); else keep.push(n); });
+        pat.clips[pad.bank] = keep;
+        if (moved.length) pat.clips[pad.id] = (pat.clips[pad.id] || []).concat(moved);
+      } else {
+        var ch = pat.clips[pad.id] || [];
+        if (ch.length) pat.clips[pad.bank] = (pat.clips[pad.bank] || []).concat(ch.map(function (n) { return { t: n.t, d: n.d, v: n.v, k: note }; }));
+        delete pat.clips[pad.id];
+      }
+    });
+    pad.chromatic = !!on;
+    M.tracks(P);
+  };
+
+  // Mover o intercambiar dos pads (como «arrastrar un pad a otro» en la SP): también se mueven sus notas.
+  M.movePad = function (P, fromId, toId, exchange) {
+    var a = P.padById[fromId], b = P.padById[toId];
+    if (!a || fromId === toId) return;
+    function noteOf(id) { return M.padNote(Number(id.slice(1)) - 1); }
+    function relabel(pad, id) { delete P.padById[pad.id]; pad.id = id; pad.bank = id[0]; pad.index = Number(id.slice(1)) - 1; P.padById[id] = pad; }
+    // notas: se sacan las de los dos pads y se vuelven a poner cambiadas
+    P.patterns.forEach(function (pat) {
+      var na = [], nb = [];
+      [[fromId, na], [toId, nb]].forEach(function (x) {
+        var id = x[0], pad = P.padById[id];
+        if (pad && pad.chromatic) { (pat.clips[id] || []).forEach(function (n) { x[1].push(n); }); delete pat.clips[id]; }
+        else {
+          var k = noteOf(id), list = pat.clips[id[0]] || [];
+          pat.clips[id[0]] = list.filter(function (n) { if (n.k === k) { x[1].push(n); return false; } return true; });
+        }
+      });
+      function put(notes, id, chrom) {
+        if (!notes.length) return;
+        if (chrom) pat.clips[id] = (pat.clips[id] || []).concat(notes);
+        else { var k = noteOf(id); pat.clips[id[0]] = (pat.clips[id[0]] || []).concat(notes.map(function (n) { return { t: n.t, d: n.d, v: n.v, k: k }; })); }
+      }
+      put(na, toId, a.chromatic);
+      if (b && exchange) put(nb, fromId, b.chromatic);
+    });
+    if (b && !exchange) M.removePad(P, toId);
+    if (b && exchange) { relabel(b, '__tmp'); }
+    relabel(a, toId);
+    if (b && exchange) relabel(b, fromId);
+    P.pads.sort(function (x, y) { return M.cmpId(x.id, y.id); });
+    M.tracks(P);
+  };
+
+  // ---------- WAV ----------
+  M.parseWav = function (u8) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    function str(o) { return String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]); }
+    if (u8.length < 44 || str(0) !== 'RIFF' || str(8) !== 'WAVE') return null;
+    var o = 12, fmt = null, data = null;
+    while (o + 8 <= u8.length) {
+      var id = str(o), n = dv.getUint32(o + 4, true);
+      if (id === 'fmt ') fmt = { format: dv.getUint16(o + 8, true), ch: dv.getUint16(o + 10, true), sr: dv.getUint32(o + 12, true), bits: dv.getUint16(o + 22, true) };
+      else if (id === 'data') { data = { at: o + 8, n: Math.min(n, u8.length - o - 8) }; break; }
+      o += 8 + n + (n & 1);
+    }
+    if (!fmt || !data) return null;
+    return { sr: fmt.sr, ch: fmt.ch, bits: fmt.bits, format: fmt.format, frames: Math.floor(data.n / (fmt.ch * fmt.bits / 8)), dataAt: data.at };
+  };
+  // canales Float32 → WAV PCM 16 bit
+  M.encodeWav16 = function (chans, sr) {
+    var nc = chans.length, n = chans[0].length, out = new Uint8Array(44 + n * nc * 2), dv = new DataView(out.buffer);
+    function s(o, t) { for (var i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); }
+    s(0, 'RIFF'); dv.setUint32(4, 36 + n * nc * 2, true); s(8, 'WAVE'); s(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nc, true); dv.setUint32(24, sr, true);
+    dv.setUint32(28, sr * nc * 2, true); dv.setUint16(32, nc * 2, true); dv.setUint16(34, 16, true); s(36, 'data'); dv.setUint32(40, n * nc * 2, true);
+    var o = 44;
+    for (var i = 0; i < n; i++) for (var c = 0; c < nc; c++) { var v = chans[c][i]; v = v > 1 ? 1 : v < -1 ? -1 : v || 0; dv.setInt16(o, Math.round(v < 0 ? v * 32768 : v * 32767), true); o += 2; }
+    return out;
+  };
+  // decodifica a la frecuencia original (sin remuestrear) → AudioBuffer
+  M.decode = async function (u8, sr) {
+    var info = M.parseWav(u8);
+    var rate = (info && info.sr) || sr || 48000;
+    var ctx = new OfflineAudioContext(1, 1, rate);
+    var ab = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+    return await ctx.decodeAudioData(ab);
+  };
+
+  /* Pone una muestra en un pad desde un AudioBuffer (o {channels:[Float32Array], sampleRate}). Máximo 2 canales. */
+  M.setPadAudio = function (pad, buf, name) {
+    var nc = Math.min(2, buf.numberOfChannels || buf.channels.length), chans = [];
+    for (var c = 0; c < nc; c++) chans.push(buf.getChannelData ? buf.getChannelData(c) : buf.channels[c]);
+    var sr = buf.sampleRate;
+    pad.data = M.encodeWav16(chans, sr);
+    pad.sr = sr; pad.ch = nc; pad.frames = chans[0].length;
+    pad.start = 0; pad.end = pad.frames; pad.loopTop = 0;
+    if (name != null) pad.name = String(name).slice(0, 23);
+    pad.wav = pad.id + '_' + M.cleanName(pad.name || pad.id) + '.wav';
+    pad.buf = null; pad.revBuf = null; pad.bufErr = null;
+  };
+  /* Cargar un archivo de audio cualquiera (WAV, AIFF, MP3, FLAC… lo que decodifique el navegador) en un pad */
+  M.loadFileIntoPad = async function (P, id, file) {
+    var ab = await file.arrayBuffer();
+    var ctx = new OfflineAudioContext(1, 1, 48000);
+    var info = M.parseWav(new Uint8Array(ab));
+    if (info && info.sr) ctx = new OfflineAudioContext(1, 1, info.sr);       // WAV: se conserva su frecuencia
+    var buf = await ctx.decodeAudioData(ab.slice(0));
+    if (!buf.length) throw new Error('El archivo no tiene audio');
+    var pad = P.padById[id] || M.newPad(P, id);
+    M.setPadAudio(pad, buf, String(file.name || 'muestra').replace(/\.[^.]+$/, ''));
+    M.tracks(P);
+    return pad;
+  };
+
+  // ---------- operaciones de muestra (las mismas que la SP: recortar y normalizar) ----------
+  M.truncate = function (pad) {
+    var b = pad.buf; if (!b) throw new Error('La muestra aún no está cargada');
+    var s = Math.max(0, pad.start | 0), e = Math.min(pad.frames, pad.end | 0); if (!(e > s)) throw new Error('El inicio y el final no dejan nada');
+    var chans = []; for (var c = 0; c < b.numberOfChannels && c < 2; c++) chans.push(b.getChannelData(c).slice(s, e));
+    var lt = Math.max(0, (pad.loopTop | 0) - s);
+    pad.data = M.encodeWav16(chans, pad.sr); pad.frames = e - s; pad.start = 0; pad.end = pad.frames; pad.loopTop = Math.min(lt, pad.frames - 1);
+    pad.buf = null; pad.revBuf = null;
+  };
+  M.normalize = function (pad) {
+    var b = pad.buf; if (!b) throw new Error('La muestra aún no está cargada');
+    var peak = 0, chans = [];
+    for (var c = 0; c < b.numberOfChannels && c < 2; c++) { var d = b.getChannelData(c); for (var i = 0; i < d.length; i++) { var a = Math.abs(d[i]); if (a > peak) peak = a; } }
+    if (!(peak > 1e-6)) throw new Error('La muestra está en silencio');
+    var g = 0.999 / peak;
+    for (var c2 = 0; c2 < b.numberOfChannels && c2 < 2; c2++) { var src = b.getChannelData(c2), o = new Float32Array(src.length); for (var j = 0; j < src.length; j++) o[j] = src[j] * g; chans.push(o); }
+    pad.data = M.encodeWav16(chans, pad.sr); pad.buf = null; pad.revBuf = null;
+    return 20 * Math.log10(g);
+  };
+  M.clearPad = function (P, pad) {          // borrar la muestra (el pad queda vacío)
+    pad.data = null; pad.frames = 0; pad.buf = null; pad.revBuf = null; pad.wav = null; pad.name = '';
+    if (pad.chromatic) M.setChromatic(P, pad, false);
+    M.removePad(P, pad.id); M.tracks(P);
+  };
+
+  // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'mode', 'reverse', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
+  M.toJSON = function (P) {
+    return {
+      app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
+      warnings: P.warnings || [],
+      pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
+      patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; })
+    };
+  };
+  M.saveZip = async function (P) {
+    var z = new JSZip(), j = M.toJSON(P), used = {};
+    P.pads.filter(M.hasSound).forEach(function (p, i) {
+      var nm = p.wav || (p.id + '.wav'); if (used[nm]) nm = p.id + '_' + i + '.wav'; used[nm] = 1; j.pads[i].wav = nm;
+      z.file('samples/' + nm, p.data);
+    });
+    z.file('project.json', JSON.stringify(j, null, 1));
+    return await z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 }, mimeType: 'application/zip' });
+  };
+  M.isNativeZip = function (zip) { return !!zip.file('project.json'); };
+  M.fromZip = async function (zip) {
+    var j = JSON.parse(await zip.file('project.json').async('string'));
+    if (j.app !== 'SP Live Head') throw new Error('Este project.json no es de SP Live Head.');
+    var P = { v: 2, name: j.name || 'Proyecto', origin: j.origin || '', pads: [], padById: {}, patterns: [], tracks: [], warnings: j.warnings || [] };
+    for (var i = 0; i < (j.pads || []).length; i++) {
+      var q = j.pads[i], pad = M.newPad(P, q.id);
+      PADKEYS.forEach(function (k) { if (q[k] !== undefined) pad[k] = q[k]; });
+      var f = zip.file('samples/' + q.wav);
+      if (f) pad.data = await f.async('uint8array'); else { pad.bufErr = 'Falta ' + q.wav; P.warnings.push('Falta la muestra ' + q.wav + ' del pad ' + q.id); }
+    }
+    (j.patterns || []).forEach(function (q) { P.patterns.push({ id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }); });
+    P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    if (!P.patterns.length) M.newPattern(P, 'A01', null);
+    M.tracks(P);
+    return P;
+  };
+})();

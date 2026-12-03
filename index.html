@@ -2,11 +2,147 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1712">
 <title>SP Live Head</title>
-<meta http-equiv="refresh" content="0; url=www/index.html">
-<style>body{background:#0b0c10;color:#e6e9f2;font:16px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0}a{color:#ff9f1c}</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
 </head>
-<body><p>Abriendo SP Live Head… Si no se abre, <a href="www/index.html">pulsa aquí</a>.</p>
-<script>location.replace('www/index.html');</script></body>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <img class="logo" src="icon-192.png" alt="">
+      <span class="sticker">SP LIVE HEAD</span>
+      <small id="ver"></small>
+    </div>
+    <div class="file-actions">
+      <button id="btn-new" class="opt opt2" title="Proyecto nuevo, vacío">Nuevo</button>
+      <button id="btn-open" class="primary" title="Proyecto de la SP-404MK2 (.zip), proyecto de la app (.splive) o zip de Ableton Live">Abrir…</button>
+      <button id="btn-folder" class="opt opt2" title="Carpeta PROJECT_xx de la tarjeta de la SP">Abrir carpeta…</button>
+      <button id="btn-lib" class="opt">Mis proyectos</button>
+      <button id="btn-save" disabled title="Guardar en la app (Ctrl/Cmd+S)">Guardar</button>
+      <span class="sep"></span>
+      <button id="btn-usb" title="Conectar la SP-404MK2 por USB: proyectos y archivos">🔌 SP-404 USB</button>
+      <button id="btn-midi" class="opt" title="Tocar y grabar con los pads de la SP por MIDI">🎹 MIDI</button>
+      <span class="sep"></span>
+      <button id="btn-wav" class="opt" disabled>Exportar audio…</button>
+      <button id="btn-live" class="opt" disabled>Exportar a Live 12</button>
+      <span id="proj-name" class="proj"></span>
+    </div>
+    <div class="top-right">
+      <button id="btn-warn" class="ghost opt" hidden>⚠ Avisos</button>
+      <button id="btn-report" class="ghost opt">Descargar informe (.txt)</button>
+      <button id="btn-menu" class="menu-btn" title="Menú">☰</button>
+    </div>
+  </header>
+
+  <div id="warn-box" class="warnbox" hidden></div>
+
+  <section id="welcome" class="welcome">
+    <div class="drop">
+      <h1>Abre un proyecto de la SP-404MK2</h1>
+      <p>La <b>carpeta del proyecto</b> (la que tiene <code>PADCONF.BIN</code>, <code>PTN</code> y <code>SMPL</code>), su <b>.zip</b>, o directamente desde la SP conectada por <b>USB</b>.
+      También abre proyectos guardados con la app (<code>.splive</code>) y los zip de Ableton Live que genera.<br>
+      Edita notas y pads como en la SP (inicio/fin, ONE SHOT · GATE · LOOP, REVERSE, nivel, tono…), tempo, cuantización y swing; guarda en la app, exporta escenas a WAV/MP3 o a <b>Ableton Live 12</b>.</p>
+      <div class="welcome-btns">
+        <button id="btn-open2" class="primary big">Abrir proyecto (.zip)</button>
+        <button id="btn-folder2" class="big">Abrir carpeta</button>
+        <button id="btn-usb2" class="big">🔌 Conectar la SP por USB</button>
+        <button id="btn-new2" class="big">Proyecto nuevo</button>
+        <button id="btn-lib2" class="big">Mis proyectos</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="editor" hidden>
+    <div class="transport">
+      <button id="btn-play" class="play">▶ Reproducir</button>
+      <button id="btn-rec" class="rec" title="Grabar lo que toques en los pads de la SP (MIDI) mientras suena">● Grabar</button>
+      <label>Tempo <input id="bpm" type="number" min="20" max="300" step="0.1" value="120"></label>
+      <label>Compás <select id="ts"><option>4/4</option><option>3/4</option><option>2/4</option><option>5/4</option><option>6/4</option><option>7/4</option></select></label>
+      <label>Compases <input id="bars" type="number" min="1" max="64" step="1" value="2"></label>
+      <button id="btn-double" title="Repite el contenido y duplica el largo">×2</button>
+      <span class="sep"></span>
+      <label>Rejilla <select id="grid"></select></label>
+      <button id="btn-quant" title="Mueve el inicio de todas las notas del patrón a la rejilla">Cuantizar</button>
+      <label class="swing">Swing <input id="swing" type="range" min="50" max="75" step="1" value="50"><b id="swing-v">50%</b></label>
+      <button id="btn-swing" title="Aplica el swing a las notas del patrón">Aplicar</button>
+      <span class="sep"></span>
+      <button id="tool-draw" class="tool on" title="Clic: crear / mover / alargar notas">✎ Dibujar</button>
+      <button id="tool-erase" class="tool" title="Clic en una nota para borrarla (tecla E)">⌫ Borrar</button>
+      <button id="btn-undo" title="Deshacer (Ctrl/Cmd+Z)">↶</button>
+      <button id="btn-redo" title="Rehacer (Ctrl/Cmd+Mayús+Z)">↷</button>
+      <label class="zoomc">Zoom <input id="zoom" type="range" min="14" max="400" step="1" value="72"></label>
+    </div>
+
+    <div class="main">
+      <aside class="side">
+        <section class="card">
+          <h3><span>Bancos de pads</span><small id="dev-badge" class="badge" hidden></small></h3>
+          <div id="pad-tabs" class="banktabs"></div>
+          <div id="pad-grid" class="grid4"></div>
+          <div id="pad-editor" class="padeditor"></div>
+        </section>
+        <section class="card">
+          <h3><span>Patrones</span></h3>
+          <div id="pat-tabs" class="banktabs"></div>
+          <div id="pat-grid" class="grid4 slots"></div>
+          <div class="pat-actions">
+            <button id="btn-pat-dup">Duplicar</button>
+            <button id="btn-pat-clear">Vaciar</button>
+            <button id="btn-pat-del" class="danger">Eliminar</button>
+          </div>
+          <div id="pat-info" class="patinfo"></div>
+        </section>
+      </aside>
+      <main class="center">
+        <div class="trackbar">
+          <div id="track-tabs" class="tracktabs"></div>
+          <button id="btn-clear-track" class="ghost small" title="Borra todas las notas de esta pista en el patrón">Vaciar pista</button>
+        </div>
+        <div id="roll-wrap" class="rollwrap"></div>
+        <p class="keys">Clic en vacío: crear nota · arrastrar: mover · borde derecho: largo · Mayús+clic: selección múltiple · Supr: borrar · Espacio: reproducir · Ctrl/Cmd+rueda: zoom</p>
+      </main>
+    </div>
+  </div>
+
+  <footer>
+    <span id="foot-ver"></span>
+    <span id="status" class="status">Listo.</span>
+    <span class="by">By SampledHead</span>
+  </footer>
+  <div id="toasts"></div>
+  <div id="modal" class="modal" hidden><div class="modal-box"><h2 id="modal-title"></h2><div id="modal-body"></div><div id="modal-foot" class="modal-foot"></div></div></div>
+</div>
+<input id="file" type="file" accept=".zip,.splive,application/zip" hidden>
+<input id="folder" type="file" webkitdirectory directory multiple hidden>
+<input id="audio-file" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a" hidden>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="sh-core.js"></script>
+<script src="js/core.js"></script>
+<script src="vendor/lame.min.js"></script>
+<script src="js/template.js"></script>
+<script src="js/model.js"></script>
+<script src="js/als.js"></script>
+<script src="js/sp404.js"></script>
+<script src="js/live.js"></script>
+<script src="js/sp404link.js"></script>
+<script src="js/splink-ext.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sp-device.js"></script>
+<script src="js/midi.js"></script>
+<script src="js/library.js"></script>
+<script src="js/export.js"></script>
+<script src="js/edit.js"></script>
+<script src="js/roll.js"></script>
+<script src="js/sampleed.js"></script>
+<script src="js/ui.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.SHUsb && !window.shDesktop && !window.SHSuite) navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
 </html>

@@ -3,7 +3,7 @@ import sys, os, io, gzip, json, subprocess, tempfile, shutil, zipfile, glob
 import xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
 
-ROOT = os.environ.get("SH_INDEX") or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "www", "index.html"))
+ROOT = os.environ.get("SH_INDEX") or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html"))
 SCR = "/home/claude/scripts"
 TPL = "/home/claude/work/live_demo/demo ableton sh Project/demo ableton sh.als"
 SRC = "/tmp/spin"
@@ -100,12 +100,12 @@ with sync_playwright() as p:
                     full = os.path.join(dp, f)
                     z.write(full, os.path.join(os.path.basename(folder), os.path.relpath(full, folder)))
         pg.set_input_files("#file", zpath)
-        pg.wait_for_function("SH.state.P && SH.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
-        info = pg.evaluate("() => ({sp: !!SH.state.P.fromSp, pads: SH.state.P.pads.length, pats: SH.state.P.patterns.map(p => p.id), tr: SH.state.P.tracks.length, w: SH.state.P.warnings.length, bad: SH.state.P.pads.filter(p => p.bufErr).length})")
+        pg.wait_for_function("SPL.state.P && SPL.state.pat && !document.querySelector('#editor').hidden", timeout=60000)
+        info = pg.evaluate("() => ({sp: SPL.state.P.origin === 'SP-404MK2', pads: SPL.state.P.pads.length, pats: SPL.state.P.patterns.map(p => p.id), tr: SPL.state.P.tracks.length, w: SPL.state.P.warnings.length, bad: SPL.state.P.pads.filter(p => p.bufErr).length})")
         print("  ", info)
         check(info["sp"] and info["bad"] == 0, "se abre como proyecto de SP-404MK2 y todas las muestras suenan")
         # guardar en formato Ableton y comparar con el conversor de Python
-        b64 = pg.evaluate("""async () => { const r = await SH.als.save(SH.state.P); const b = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }""")
+        b64 = pg.evaluate("""async () => { const r = await SPL.live.exportZip(SPL.state.P); const b = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }""")
         import base64
         js_zip = base64.b64decode(b64)
         ok, msg = validate(js_zip)
@@ -136,8 +136,8 @@ with sync_playwright() as p:
             pg.goto("file://" + ROOT)
             files = [os.path.join(dp, f) for dp, _, fs in os.walk(folder) for f in fs]
             pg.set_input_files("#folder", folder)
-            pg.wait_for_function("SH.state.P && SH.state.pat", timeout=60000)
-            n2 = pg.evaluate("() => [SH.state.P.fromSp && SH.state.P.fromSp.proyecto, SH.state.P.patterns.length, SH.state.P.pads.length]")
+            pg.wait_for_function("SPL.state.P && SPL.state.pat", timeout=60000)
+            n2 = pg.evaluate("() => [SPL.state.P.origin, SPL.state.P.patterns.length, SPL.state.P.pads.length]")
             check(n2[1] == len(info["pats"]) and n2[2] == info["pads"], "abrir la carpeta da lo mismo que el zip %s" % n2)
             pg.screenshot(path="/tmp/shot_sp.png")
             pg.close()

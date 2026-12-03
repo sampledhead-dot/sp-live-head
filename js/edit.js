@@ -1,8 +1,8 @@
 /* SP Live Head — operaciones de edición sobre los patrones (con deshacer / rehacer) */
 (function () {
   'use strict';
-  var SH = window.SH;
-  var E = SH.edit = {};
+  var SPL = window.SPL;
+  var E = SPL.edit = {};
   var undo = [], redo = [];
 
   function snap(pat) {
@@ -18,7 +18,7 @@
     undo.push({ pat: pat, s: before });
     if (undo.length > 80) undo.shift();
     redo = [];
-    SH.modified = true;
+    SPL.modified = true;
     return true;
   };
   E.reset = function () { undo = []; redo = []; };
@@ -27,18 +27,18 @@
   E.undo = function () {
     var u = undo.pop(); if (!u) return null;
     redo.push({ pat: u.pat, s: snap(u.pat) });
-    restore(u.pat, u.s); SH.modified = true;
+    restore(u.pat, u.s); SPL.modified = true;
     return u.pat;
   };
   E.redo = function () {
     var u = redo.pop(); if (!u) return null;
     undo.push({ pat: u.pat, s: snap(u.pat) });
-    restore(u.pat, u.s); SH.modified = true;
+    restore(u.pat, u.s); SPL.modified = true;
     return u.pat;
   };
 
   E.forEachNote = function (pat, fn) {
-    Object.keys(pat.clips).forEach(function (ti) { pat.clips[ti].forEach(function (n) { fn(n, Number(ti)); }); });
+    Object.keys(pat.clips).forEach(function (ti) { pat.clips[ti].forEach(function (n) { fn(n, ti); }); });
   };
 
   // cuantizar los inicios de todas las notas del patrón a la rejilla g (en negras)
@@ -55,7 +55,7 @@
   };
 
   E.applySwing = function (pat, g, pct) {
-    E.forEachNote(pat, function (n) { n.t = SH.audio.swingTime(n.t, g, pct); });
+    E.forEachNote(pat, function (n) { n.t = SPL.audio.swingTime(n.t, g, pct); });
   };
 
   E.beatsPerBar = function (pat) { return pat.tsNum * 4 / pat.tsDen; };

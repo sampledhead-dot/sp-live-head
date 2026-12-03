@@ -1,20 +1,29 @@
-/* SP Live Head — biblioteca de proyectos dentro de la app (IndexedDB).
- * Cada proyecto se guarda como el zip de Ableton Live 12 (es lo que ya contiene todo: notas, modos de pad, tempos, muestras),
- * más unos datos para la lista (nombre, fecha, tamaño, origen).
+/* SP Live Head — biblioteca de proyectos dentro de la app (IndexedDB «splivehead»).
+ * Cada proyecto se guarda en el formato propio de la app (zip .splive: project.json + muestras WAV; kind 'splive');
+ * los guardados con la v1.1 (zip de Live, sin kind) se siguen abriendo.
+ * Regla de las apps nuevas de Sampled Head: la base se abre SIN número de versión fijo (las copias .shdatos de sh-core
+ * pueden haberla creado con otra versión).
  */
 (function () {
   'use strict';
-  var SH = window.SH;
-  var L = SH.lib = {};
+  var SPL = window.SPL;
+  var L = SPL.lib = {};
   var DB = 'splivehead', STORE = 'projects', dbp = null;
 
   function db() {
     if (dbp) return dbp;
     dbp = new Promise(function (res, rej) {
       if (!window.indexedDB) { rej(new Error('Este navegador no permite guardar proyectos dentro de la app (sin IndexedDB).')); return; }
-      var rq = indexedDB.open(DB, 1);
-      rq.onupgradeneeded = function () { rq.result.createObjectStore(STORE, { keyPath: 'id' }); };
-      rq.onsuccess = function () { res(rq.result); };
+      var rq = indexedDB.open(DB);
+      rq.onupgradeneeded = function () { if (!rq.result.objectStoreNames.contains(STORE)) rq.result.createObjectStore(STORE, { keyPath: 'id' }); };
+      rq.onsuccess = function () {
+        var d = rq.result;
+        if (d.objectStoreNames.contains(STORE)) { res(d); return; }
+        var v = d.version + 1; d.close();                         // la base existe sin el almacén: se crea subiendo la versión
+        var r2 = indexedDB.open(DB, v);
+        r2.onupgradeneeded = function () { if (!r2.result.objectStoreNames.contains(STORE)) r2.result.createObjectStore(STORE, { keyPath: 'id' }); };
+        r2.onsuccess = function () { res(r2.result); }; r2.onerror = function () { rej(r2.error); };
+      };
       rq.onerror = function () { rej(rq.error || new Error('No se pudo abrir la base de datos de proyectos.')); };
     });
     dbp.catch(function () { dbp = null; });

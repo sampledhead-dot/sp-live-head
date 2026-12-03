@@ -1,0 +1,819 @@
+/* SP Live Head — interfaz: abrir/guardar, bancos de pads con su editor de muestra, patrones, transporte, SP por USB,
+ * MIDI, menú común de Sampled Head (sh-core) y envío/recepción entre apps. */
+(function () {
+  'use strict';
+  var SPL = window.SPL, M = SPL.model;
+  var U = SPL.ui = {};
+  var S = SPL.state = {
+    P: null, pat: null, trackIdx: null, padId: null, padBank: 'A', patBank: 'A',
+    grid: '16', tool: 'draw', sel: new Set(), ppb: 72, lastLen: null, lastVel: 100, swing: 50, rec: false
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  var SHC = function () { return window.SH && window.SH.core ? window.SH : null; };
+  var ME = 'splive';
+
+  function status(t) { $('status').textContent = t; }
+  U.status = status;
+  function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function fmtDate(t) { var d = new Date(t); return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  function confirmDiscard() { return !SPL.modified || confirm('Hay cambios sin guardar en el proyecto abierto. ¿Seguir y perderlos?'); }
+  U.confirmDiscard = confirmDiscard;
+
+  // ---------- ventana modal y pregunta (sin prompt(): no funciona en el programa de escritorio) ----------
+  function modal(title, bodyEl, buttons, cls) {
+    var m = $('modal');
+    $('modal-title').textContent = title;
+    m.querySelector('.modal-box').className = 'modal-box' + (cls ? ' ' + cls : '');
+    var body = $('modal-body'), foot = $('modal-foot');
+    body.innerHTML = ''; foot.innerHTML = '';
+    body.appendChild(bodyEl);
+    var closed = false;
+    function close() { if (closed) return; closed = true; m.hidden = true; body.innerHTML = ''; foot.innerHTML = ''; if (onClose) onClose(); }
+    var onClose = null;
+    (buttons || []).forEach(function (b) {
+      var bt = el('button', b.cls || '', b.label);
+      bt.onclick = function () { var r = b.onClick ? b.onClick(close, bt) : close(); if (r !== false && !b.keep) close(); };
+      if (b.id) bt.id = b.id;
+      foot.appendChild(bt);
+    });
+    m.onclick = function (e) { if (e.target === m) close(); };
+    m.hidden = false;
+    return { close: close, onClose: function (f) { onClose = f; } };
+  }
+  U.modal = modal;
+  /* Pregunta un texto en una ventana propia encima de la que esté abierta (no la sustituye) */
+  U.ask = function (title, def) {
+    return new Promise(function (res) {
+      var ov = el('div', 'modal ask'), box = el('div', 'modal-box'), inp = el('input'), foot = el('div', 'modal-foot');
+      box.appendChild(el('h2', null, title)); inp.type = 'text'; inp.value = def || ''; inp.style.width = '100%'; box.appendChild(inp);
+      var no = el('button', null, 'Cancelar'), ok = el('button', 'primary', 'Aceptar'); ok.id = 'ask-ok';
+      foot.appendChild(no); foot.appendChild(ok); box.appendChild(foot); ov.appendChild(box); document.body.appendChild(ov);
+      function done(v) { ov.remove(); res(v); }
+      no.onclick = function () { done(null); }; ok.onclick = function () { done(inp.value.trim()); };
+      ov.onclick = function (e) { if (e.target === ov) done(null); };
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') done(inp.value.trim()); else if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+      setTimeout(function () { inp.focus(); inp.select(); }, 30);
+    });
+  };
+  function row(label, input) { var r = el('div', 'row'); if (label) r.appendChild(el('label', null, label)); r.appendChild(input); return r; }
+
+  // ---------- abrir ----------
+  async function openFile(arg) {
+    try {
+      var items = arg && arg.length != null && !arg.name ? Array.prototype.slice.call(arg) : [arg];
+      if (!confirmDiscard()) return;
+      var P;
+      SPL.partial = null;
+      SPL.audio.player.stop(true);
+      if (items.length === 1 && /\.(zip|splive)$/i.test(items[0].name || '')) {
+        var file = items[0];
+        SPL.file = { name: file.name, size: file.size, type: file.type };
+        status('Abriendo «' + file.name + '»…');
+        SPL.step('Archivo elegido: ' + file.name);
+        var buf = await file.arrayBuffer(), zip = await JSZip.loadAsync(buf);
+        if (M.isNativeZip(zip)) { SPL.step('Proyecto de SP Live Head'); P = await M.fromZip(zip); }
+        else {
+          var src = SPL.sp.sourceFromZip(zip);
+          if (src) { SPL.step('Proyecto de la SP-404MK2'); P = await SPL.sp.decode(src, { name: file.name.replace(/\.zip$/i, '').replace(/^PROJECT_/i, '') }); }
+          else { SPL.step('Proyecto de Ableton Live'); P = await SPL.live.importZip(buf, file.name); }
+        }
+      } else {
+        var total = 0;
+        items.forEach(function (f) { total += f.size || 0; });
+        var first = (items[0] && (items[0].webkitRelativePath || items[0].name)) || '';
+        SPL.file = { name: first.split('/')[0] || 'carpeta', size: total, type: 'carpeta (' + items.length + ' archivos)' };
+        status('Leyendo la carpeta del proyecto…');
+        SPL.step('Carpeta elegida: ' + SPL.file.name + ' (' + items.length + ' archivos)');
+        var src2 = SPL.sp.sourceFromFiles(items);
+        if (!src2) throw new Error('No encuentro PADCONF.BIN en lo que has elegido: abre la carpeta del proyecto de la SP-404MK2 (la que contiene PADCONF.BIN, PTN y SMPL) o su .zip.');
+        P = await SPL.sp.decode(src2, { name: SPL.file.name.replace(/^PROJECT_/i, '') });
+      }
+      await loadProject(P);
+    } catch (err) {
+      SPL.fail(err, 'abrir proyecto');
+      status('No se pudo abrir el proyecto.');
+    }
+  }
+  U.openFile = openFile;
+
+  async function loadProject(P) {
+    SPL.partial = { pistas: P.tracks.length, patrones: P.patterns.length, pads: P.pads.length, avisos: P.warnings.length, origen: P.origin };
+    SPL.step('Cargando muestras');
+    S.P = P; S.sel.clear(); SPL.edit.reset(); SPL.modified = false;
+    await SPL.audio.prepareAll(P, function (n, tot) { status('Cargando muestras… ' + n + '/' + tot); });
+    var bad = P.pads.filter(function (p) { return p.bufErr; });
+    if (bad.length) SPL.toast(bad.length + ' muestra(s) no se pudieron cargar (' + bad[0].bufErr + ')', 'warn');
+    M.tracks(P);
+    S.pat = P.patterns[0] || null;
+    S.trackIdx = P.tracks.length ? P.tracks[0].idx : null;
+    S.padBank = (P.pads[0] && P.pads[0].bank) || 'A';
+    S.patBank = (S.pat && S.pat.id[0]) || 'A';
+    S.padId = P.pads[0] ? P.pads[0].id : null;
+    $('welcome').hidden = true; $('editor').hidden = false;
+    ['btn-save', 'btn-wav', 'btn-live'].forEach(function (id) { $(id).disabled = false; });
+    $('btn-warn').hidden = !P.warnings.length; $('warn-box').hidden = true;
+    SPL.step('Proyecto listo');
+    fullRefresh();
+    selectPattern(S.pat);
+    status('«' + P.name + '» abierto (' + (P.origin || 'proyecto') + '): ' + P.patterns.length + ' patrón(es), ' + P.pads.length + ' pad(s), ' + P.tracks.length + ' pista(s).');
+    if (P.warnings.length) SPL.toast(P.warnings.length + ' aviso(s): pulsa «Avisos» para verlos', 'warn');
+    if (menu) menu.refresh();
+  }
+  U.loadProject = loadProject;
+
+  function newProject() {
+    if (!confirmDiscard()) return;
+    SPL.file = null;
+    loadProject(M.newProject('Proyecto nuevo')).then(function () { SPL.toast('Proyecto nuevo: carga audios en los pads (📂 o arrastrando un archivo encima)', 'ok'); });
+  }
+
+  // arrastrar una carpeta: se recorren las entradas y se reconstruye la ruta relativa
+  function readEntries(entry, prefix, out) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) {
+        entry.file(function (f) { out.push({ name: f.name, size: f.size, type: f.type, webkitRelativePath: prefix + f.name, arrayBuffer: function () { return f.arrayBuffer(); } }); resolve(); }, function () { resolve(); });
+      } else if (entry.isDirectory) {
+        var rd = entry.createReader(), acc = [];
+        (function next() {
+          rd.readEntries(function (list) {
+            if (!list.length) { Promise.all(acc.map(function (e) { return readEntries(e, prefix + entry.name + '/', out); })).then(resolve); return; }
+            acc = acc.concat(Array.prototype.slice.call(list)); next();
+          }, function () { resolve(); });
+        })();
+      } else resolve();
+    });
+  }
+  async function filesFromDrop(dt) {
+    var items = dt.items && dt.items.length ? Array.prototype.slice.call(dt.items) : [];
+    var ents = items.map(function (i) { return i.webkitGetAsEntry && i.webkitGetAsEntry(); }).filter(Boolean);
+    if (ents.length && ents.some(function (e) { return e.isDirectory; })) { var out = []; await Promise.all(ents.map(function (e) { return readEntries(e, '', out); })); return out; }
+    return Array.prototype.slice.call(dt.files || []);
+  }
+  function isAudio(f) { return /\.(wav|wave|aif|aiff|mp3|flac|ogg|m4a|aac|opus)$/i.test(f.name || '') || /^audio\//.test(f.type || ''); }
+
+  // ---------- guardar / biblioteca / archivos ----------
+  async function saveInApp(name) {
+    var P = S.P; if (!P) return false;
+    try {
+      SPL.audio.player.stop(true);
+      status('Guardando en la app…');
+      name = (name || P.libName || P.name || 'Proyecto').trim() || 'Proyecto';
+      P.name = name;
+      var blob = await M.saveZip(P), id = P.libId || SPL.lib.newId();
+      await SPL.lib.put({ id: id, kind: 'splive', name: name, savedAt: Date.now(), size: blob.size, origin: P.origin || '', patterns: P.patterns.length, pads: P.pads.length, blob: blob });
+      P.libId = id; P.libName = name;
+      SPL.modified = false;
+      refreshTitle();
+      status('Guardado en la app como «' + name + '» (' + fmtSize(blob.size) + ').');
+      SPL.toast('Guardado en la app: «' + name + '»', 'ok');
+      return true;
+    } catch (err) { SPL.fail(err, 'guardar en la app'); status('No se pudo guardar en la app.'); return false; }
+  }
+  async function saveFileCopy() {
+    var P = S.P; if (!P) return;
+    try { var blob = await M.saveZip(P); SPL.downloadBlob(blob, M.cleanName(P.name) + '.splive'); SPL.toast('Archivo del proyecto descargado (.splive)', 'ok'); }
+    catch (err) { SPL.fail(err, 'descargar el proyecto'); }
+  }
+  async function openFromLib(id) {
+    try {
+      if (!confirmDiscard()) return;
+      var rec = await SPL.lib.get(id);
+      if (!rec) throw new Error('Ese proyecto ya no está en la app.');
+      SPL.file = { name: rec.name, size: rec.size, type: 'biblioteca de la app' };
+      SPL.partial = null;
+      SPL.step('Abriendo de la biblioteca: ' + rec.name + ' (' + (rec.kind || 'live') + ')');
+      status('Abriendo «' + rec.name + '»…');
+      SPL.audio.player.stop(true);
+      var buf = await rec.blob.arrayBuffer(), P;
+      if (rec.kind === 'splive') P = await M.fromZip(await JSZip.loadAsync(buf));
+      else P = await SPL.live.importZip(buf, rec.name + '.zip');          // guardados con la v1.1 (zip de Live)
+      P.libId = rec.id; P.libName = rec.name; P.name = rec.name;
+      await loadProject(P);
+    } catch (err) { SPL.fail(err, 'abrir de la biblioteca'); status('No se pudo abrir.'); }
+  }
+  async function libraryDialog() {
+    var wrap = el('div'), P = S.P, m;
+    if (P) {
+      var nameIn = el('input'); nameIn.type = 'text'; nameIn.value = P.libName || P.name; nameIn.placeholder = 'Nombre del proyecto';
+      var r1 = row('Guardar el proyecto actual como', nameIn), sv = el('button', 'primary', 'Guardar aquí');
+      sv.onclick = async function () { if (await saveInApp(nameIn.value)) m.close(); };
+      r1.appendChild(sv); wrap.appendChild(r1);
+    }
+    var list = el('div', 'projlist'); wrap.appendChild(list);
+    wrap.appendChild(el('p', 'note', 'Los proyectos se guardan dentro de la app, en este equipo. Para pasarlos a otro dispositivo: ☰ → Copia de tus datos, o «Descargar archivo del proyecto (.splive)». Para Ableton: «Exportar a Live 12».'));
+    async function fill() {
+      list.innerHTML = '';
+      var recs;
+      try { recs = await SPL.lib.list(); } catch (err) { list.appendChild(el('p', 'note', 'No se puede usar la biblioteca: ' + err.message)); return; }
+      if (!recs.length) { list.appendChild(el('p', 'note', 'Todavía no hay proyectos guardados.')); return; }
+      recs.forEach(function (rec) {
+        var it = el('div', 'projitem'), meta = el('div', 'meta');
+        meta.appendChild(el('b', null, rec.name));
+        meta.appendChild(el('small', null, fmtDate(rec.savedAt) + ' · ' + rec.patterns + ' patrón(es) · ' + fmtSize(rec.size) + (rec.origin ? ' · ' + rec.origin : '')));
+        it.appendChild(meta);
+        var op = el('button', null, 'Abrir'); op.onclick = function () { m.close(); openFromLib(rec.id); };
+        var del = el('button', 'danger', 'Borrar'), armed = false;
+        del.onclick = async function () {
+          if (!armed) { armed = true; del.textContent = '¿Seguro?'; setTimeout(function () { armed = false; del.textContent = 'Borrar'; }, 3000); return; }
+          await SPL.lib.del(rec.id);
+          if (S.P && S.P.libId === rec.id) S.P.libId = null;
+          fill();
+        };
+        it.appendChild(op); it.appendChild(del); list.appendChild(it);
+      });
+    }
+    m = modal('Mis proyectos', wrap, [{ label: 'Cerrar' }]);
+    fill();
+  }
+
+  // ---------- exportar ----------
+  async function exportLive() {
+    var P = S.P; if (!P) return;
+    try {
+      SPL.audio.player.stop(true);
+      status('Generando el proyecto de Ableton Live 12…');
+      var r = await SPL.live.exportZip(P);
+      SPL.downloadBlob(r.blob, r.name + ' Project.zip');
+      status('Exportado a Ableton Live 12: ' + r.tracks + ' pista(s), ' + (r.scenes - r.fillers) + ' escena(s), ' + r.notes + ' nota(s)' + (r.fillers ? ' (+ escena de relleno: Live necesita al menos 2)' : '') + '.');
+      SPL.toast('Exportado a Ableton Live 12 (.zip)', 'ok');
+    } catch (err) { SPL.fail(err, 'exportar a Ableton'); status('No se pudo exportar.'); }
+  }
+  function exportAudioDialog() {
+    var P = S.P; if (!P) return;
+    var wrap = el('div'), checks = [];
+    wrap.appendChild(el('p', 'note', 'Elige las escenas (patrones) que quieres exportar:'));
+    var tools = el('div', 'row');
+    var all = el('button', 'small', 'Todas'), none = el('button', 'small', 'Ninguna'), cur = el('button', 'small', 'Solo la actual');
+    tools.appendChild(all); tools.appendChild(none); tools.appendChild(cur); wrap.appendChild(tools);
+    var cl = el('div', 'checklist');
+    P.patterns.forEach(function (p) {
+      var lab = el('label'), cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.value = p.id;
+      var bars = p.beats / M.beatsPerBar(p);
+      lab.appendChild(cb); lab.appendChild(el('span', null, p.id + ' · ' + SPL.fmtBpm(p.bpm) + ' BPM · ' + (Math.round(bars * 10) / 10) + ' comp.'));
+      cb.onchange = function () { lab.classList.toggle('on', cb.checked); upd(); };
+      lab.classList.toggle('on', cb.checked);
+      checks.push({ cb: cb, lab: lab }); cl.appendChild(lab);
+    });
+    wrap.appendChild(cl);
+    function setAll(f) { checks.forEach(function (c) { c.cb.checked = f(c.cb.value); c.lab.classList.toggle('on', c.cb.checked); }); upd(); }
+    all.onclick = function () { setAll(function () { return true; }); };
+    none.onclick = function () { setAll(function () { return false; }); };
+    cur.onclick = function () { setAll(function (v) { return S.pat && v === S.pat.id; }); };
+    var fmtSel = el('select');
+    [['wav', 'WAV (16 bit)'], ['mp3', 'MP3']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; fmtSel.appendChild(op); });
+    var kb = el('select');
+    [128, 192, 256, 320].forEach(function (k) { var op = el('option', null, k + ' kbps'); op.value = k; if (k === 192) op.selected = true; kb.appendChild(op); });
+    kb.disabled = true;
+    fmtSel.onchange = function () { kb.disabled = fmtSel.value !== 'mp3'; };
+    var r2 = row('Formato', fmtSel); r2.appendChild(kb); wrap.appendChild(r2);
+    var loops = el('input'); loops.type = 'number'; loops.min = 1; loops.max = 16; loops.value = 1; loops.style.width = '70px';
+    var tail = el('input'); tail.type = 'number'; tail.min = 0; tail.max = 10; tail.step = 0.5; tail.value = 1.5; tail.style.width = '70px';
+    var r3 = row('Repeticiones', loops); r3.appendChild(el('label', null, 'Cola (s)')); r3.appendChild(tail); wrap.appendChild(r3);
+    var join = el('input'); join.type = 'checkbox';
+    var jl = el('label', 'chk'); jl.appendChild(join); jl.appendChild(document.createTextNode(' Unir las escenas elegidas en un solo archivo (si no, un archivo por escena, en un zip)'));
+    wrap.appendChild(jl);
+    var prog = el('div', 'progress'), bar = el('div'); prog.appendChild(bar); prog.hidden = true; wrap.appendChild(prog);
+    wrap.appendChild(el('p', 'note', 'Se renderiza con los pads y sus ajustes (inicio/fin, disparo, reverse, nivel, panorama, tono), tempo y swing de la app. MP3: codificador LAME (lamejs, LGPL), lame.sourceforge.net.'));
+    var go;
+    function upd() { if (go) go.disabled = !checks.some(function (c) { return c.cb.checked; }); }
+    modal('Exportar audio', wrap, [
+      { label: 'Cancelar' },
+      { label: 'Exportar', cls: 'primary', id: 'btn-do-export', keep: true, onClick: async function (close, bt) {
+        var ids = checks.filter(function (c) { return c.cb.checked; }).map(function (c) { return c.cb.value; });
+        if (!ids.length) return false;
+        bt.disabled = true; prog.hidden = false;
+        try {
+          SPL.audio.player.stop(true);
+          SPL.step('Exportando audio: ' + ids.join(',') + ' · ' + fmtSel.value);
+          var res = await SPL.exp.exportScenes(P, { ids: ids, format: fmtSel.value, kbps: Number(kb.value), loops: Math.max(1, Math.min(16, Number(loops.value) || 1)),
+            tail: Math.max(0, Math.min(10, Number(tail.value) || 0)), join: join.checked,
+            onProgress: function (i, n, id) { bar.style.width = Math.round(i / n * 100) + '%'; status('Exportando audio… ' + i + '/' + n + ' (' + id + ')'); } });
+          if (res.zip) SPL.downloadBlob(res.zip, res.zipName); else SPL.downloadBlob(res.files[0].blob, res.files[0].name);
+          bar.style.width = '100%';
+          status('Audio exportado: ' + res.files.length + ' archivo(s).');
+          SPL.toast('Audio exportado (' + res.files.length + ' archivo' + (res.files.length > 1 ? 's' : '') + ')', 'ok');
+          close();
+        } catch (err) { SPL.fail(err, 'exportar audio'); bt.disabled = false; prog.hidden = true; status('No se pudo exportar el audio.'); }
+        return false;
+      } }
+    ]);
+    go = $('btn-do-export');
+  }
+
+  function refreshTitle() {
+    var P = S.P;
+    $('proj-name').textContent = P ? (P.name + (SPL.modified ? ' •' : '')) : '';
+    document.title = (SPL.modified ? '• ' : '') + 'SP Live Head';
+    $('btn-undo').disabled = !SPL.edit.canUndo();
+    $('btn-redo').disabled = !SPL.edit.canRedo();
+  }
+  function fullRefresh() {
+    if (S.P) M.tracks(S.P);
+    if (S.P && S.trackIdx != null && !M.trackByIdx(S.P, S.trackIdx)) S.trackIdx = S.P.tracks.length ? S.P.tracks[0].idx : null;
+    renderPadTabs(); renderPadGrid(); renderPadEditor();
+    renderPatTabs(); renderPatGrid(); renderTrackTabs();
+    syncTransport(); refreshTitle();
+    SPL.roll.layout();
+  }
+  U.changed = function () { renderTrackTabs(); renderPatGrid(); renderPadGrid(); syncTransport(); refreshTitle(); SPL.roll.layout(); noteInfo(); };
+  U.changedLive = function () { SPL.modified = true; refreshTitle(); noteInfo(); };
+  function noteInfo() {
+    var pat = S.pat; if (!pat) return;
+    var n = SPL.edit.countNotes(pat);
+    $('pat-info').textContent = pat.id + ' · ' + n + ' nota(s) · ' + SPL.fmtBpm(pat.bpm) + ' BPM · ' + pat.tsNum + '/' + pat.tsDen + ' · ' + (Math.round(SPL.edit.bars(pat) * 100) / 100) + ' compás(es)';
+  }
+
+  // ---------- pads ----------
+  function renderPadTabs() {
+    var box = $('pad-tabs'); box.innerHTML = '';
+    SPL.BANKS.forEach(function (b) {
+      var any = S.P && S.P.pads.some(function (p) { return p.bank === b; });
+      var t = el('button', 'tab' + (b === S.padBank ? ' on' : '') + (any ? ' has' : ''), b);
+      t.onclick = function () { S.padBank = b; renderPadTabs(); renderPadGrid(); };
+      box.appendChild(t);
+    });
+  }
+  function modeLetter(p) { return (p.mode === 'loop' ? 'L' : p.mode === 'gate' ? 'G' : 'O') + (p.reverse ? ' R' : ''); }
+  function renderPadGrid() {
+    var box = $('pad-grid'); box.innerHTML = '';
+    var P = S.P; if (!P) return;
+    for (var i = 0; i < 16; i++) (function (i) {
+      var id = SPL.padLabel(S.padBank, i), pad = P.padById[id];
+      var t = el('div', 'pad' + (pad ? '' : ' empty') + (S.padId === id ? ' sel' : ''));
+      t.dataset.id = id;
+      t.appendChild(el('span', 'pn', String(i + 1)));
+      if (pad) {
+        t.appendChild(el('span', 'pname', pad.name || id));
+        t.appendChild(el('span', 'pm' + (pad.mode === 'loop' ? ' lp' : pad.mode === 'gate' ? ' gt' : ''), modeLetter(pad)));
+        if (pad.chromatic) t.appendChild(el('span', 'pc', 'cromático'));
+        if (pad.bufErr) t.classList.add('bad');
+        if (S.pat && padHasNotes(pad, S.pat)) t.appendChild(el('span', 'pdot'));
+      }
+      t.onpointerdown = function (e) {
+        e.preventDefault();
+        selectPad(id);
+        if (!pad) return;
+        SPL.audio.previewStart(pad, 0);
+        var stop = function () { SPL.audio.previewStop(pad); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
+        window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+      };
+      t.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
+      t.addEventListener('dragleave', function () { t.classList.remove('over'); });
+      t.addEventListener('drop', function (e) {
+        e.preventDefault(); e.stopPropagation(); t.classList.remove('over');
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f && isAudio(f)) loadAudioIntoPad(id, f);
+      });
+      box.appendChild(t);
+    })(i);
+  }
+  function padHasNotes(pad, pat) {
+    if (pad.chromatic) return !!(pat.clips[pad.id] && pat.clips[pad.id].length);
+    var k = M.padNote(pad.index), l = pat.clips[pad.bank] || [];
+    for (var i = 0; i < l.length; i++) if (l[i].k === k) return true;
+    return false;
+  }
+  function selectPad(id, noTrack) {
+    var P = S.P; S.padId = id;
+    var pad = P && P.padById[id];
+    if (pad && !noTrack) {
+      var key = M.trackKeyForPad(pad);
+      if (M.trackByIdx(P, key) && key !== S.trackIdx) { S.trackIdx = key; S.sel.clear(); renderTrackTabs(); SPL.roll.layout(); }
+    }
+    if (id[0] !== S.padBank) { S.padBank = id[0]; renderPadTabs(); }
+    renderPadGrid(); renderPadEditor(); SPL.roll.redraw();
+  }
+  U.selectPad = selectPad;
+  U.auditionRow = function (m, row) {
+    var P = S.P;
+    if (m.kind === 'drum') {
+      var id = SPL.padLabel(m.T.bank || 'A', row), pad = P.padById[id];
+      if (pad) { S.padId = id; SPL.audio.previewStart(pad, 0); renderPadGrid(); renderPadEditor(); SPL.roll.redraw(); }
+    } else SPL.audio.previewNote(P, m.T, { k: m.keyAt(row), d: 0.4, v: 110 });
+  };
+
+  async function loadAudioIntoPad(id, file) {
+    var P = S.P; if (!P) return;
+    try {
+      var had = P.padById[id];
+      if (had && M.hasSound(had)) SPL.sampleEd.pushUndo(had);
+      status('Cargando «' + file.name + '» en ' + id + '…');
+      var pad = await M.loadFileIntoPad(P, id, file);
+      await SPL.audio.preparePad(P, pad);
+      SPL.sampleEd.resetView(pad);
+      SPL.modified = true;
+      S.padId = id;
+      fullRefresh();
+      status('«' + file.name + '» cargado en ' + id + ' (' + (pad.frames / pad.sr).toFixed(2) + ' s).');
+      return pad;
+    } catch (err) { SPL.fail(err, 'cargar audio en un pad'); }
+  }
+  U.loadIntoSelectedPad = function (file) { if (!S.P) return; return loadAudioIntoPad(S.padId || SPL.padLabel(S.padBank, 0), file); };
+  function pickAudio(id) {
+    var fi = $('audio-file');
+    fi.value = ''; fi.onchange = function () { if (fi.files[0]) loadAudioIntoPad(id, fi.files[0]); };
+    fi.click();
+  }
+
+  function renderPadEditor() {
+    var box = $('pad-editor'); box.innerHTML = '';
+    var P = S.P; if (!P) return;
+    var id = S.padId, pad = id && P.padById[id];
+    if (!id) { box.appendChild(el('p', 'hint', 'Toca un pad para escucharlo y editar su muestra.')); return; }
+    if (!pad) {
+      var w = el('div', 'ed-empty');
+      w.appendChild(el('b', null, id + ' · vacío'));
+      var b = el('button', 'primary', '📂 Cargar audio'); b.onclick = function () { pickAudio(id); }; w.appendChild(b);
+      if (SPL.dev.connected()) { var fb = el('button', null, '⬇ Traer de la SP'); fb.onclick = function () { fetchFromSp(id); }; w.appendChild(fb); }
+      w.appendChild(el('p', 'hint', 'También puedes arrastrar un audio (WAV, AIFF, MP3, FLAC) encima del pad.'));
+      box.appendChild(w);
+      return;
+    }
+    SPL.sampleEd.render(box, P, pad, {
+      changed: function (p, what) {
+        SPL.modified = true; refreshTitle();
+        if (what === 'name' || what === 'data') { M.tracks(P); renderTrackTabs(); }
+        renderPadGrid(); SPL.roll.redraw();
+      },
+      setChromatic: function (p, on) {
+        M.setChromatic(P, p, on); SPL.modified = true;
+        S.trackIdx = M.trackKeyForPad(p); fullRefresh();
+        SPL.toast(on ? p.id + ' se toca cromático: tiene su propia pista (nota 60 = tono original)' : p.id + ' vuelve a su banco', 'ok');
+      },
+      loadFile: function (p) { pickAudio(p.id); },
+      movePad: function (p) { movePadDialog(p); },
+      clearPad: function (p) {
+        if (!confirm('¿Vaciar el pad ' + p.id + '? Sus notas se quedan en los patrones.')) return;
+        M.clearPad(P, p); SPL.modified = true; fullRefresh();
+      },
+      extra: function (bx, p) {
+        var row2 = el('div', 'ed-ops');
+        if (SPL.dev.connected()) {
+          var sb = el('button', null, '⬆ Enviar a la SP'); sb.title = 'Sustituye el pad ' + p.id + ' del proyecto abierto en la SP por esta muestra y sus ajustes';
+          sb.onclick = function () { sendToSp(p); };
+          var fb = el('button', null, '⬇ Traer de la SP'); fb.title = 'Trae el pad ' + p.id + ' del proyecto abierto en la SP';
+          fb.onclick = function () { fetchFromSp(p.id); };
+          row2.appendChild(sb); row2.appendChild(fb);
+        }
+        if (SHC()) { var ob = el('button', null, '➜ Enviar a otra app'); ob.onclick = function () { sendItems([padItem(p)]); }; row2.appendChild(ob); }
+        if (row2.children.length) bx.appendChild(row2);
+      }
+    });
+  }
+  function movePadDialog(pad) {
+    var P = S.P, w = el('div');
+    var sel = el('select'), ex = el('input'); ex.type = 'checkbox'; ex.checked = true;
+    SPL.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (id === pad.id) continue; var o = el('option', null, id + (P.padById[id] ? ' · ' + (P.padById[id].name || 'con muestra') : ' · vacío')); o.value = id; sel.appendChild(o); } });
+    w.appendChild(row('Al pad', sel));
+    var l = el('label', 'chk'); l.appendChild(ex); l.appendChild(document.createTextNode(' Intercambiar si el destino tiene muestra (si no, se sustituye)')); w.appendChild(l);
+    w.appendChild(el('p', 'note', 'Como arrastrar un pad a otro en la SP: la muestra, sus ajustes y sus notas pasan al pad de destino.'));
+    modal('Mover ' + pad.id, w, [{ label: 'Cancelar' }, { label: 'Mover', cls: 'primary', onClick: function () {
+      var to = sel.value, tgt = P.padById[to];
+      if (tgt && !ex.checked && !confirm('El pad ' + to + ' tiene muestra y se sustituirá. ¿Seguir?')) return false;
+      M.movePad(P, pad.id, to, ex.checked); SPL.modified = true; S.padId = to; S.padBank = to[0]; fullRefresh();
+      SPL.toast(pad.id + ' → ' + to, 'ok');
+    } }]);
+  }
+  async function sendToSp(pad) {
+    if (!confirm('Se sustituirá el pad ' + pad.id + ' del proyecto abierto en la SP-404MK2 por esta muestra y sus ajustes. ¿Seguir?')) return;
+    try {
+      status('Enviando ' + pad.id + ' a la SP…');
+      await SPL.dev.sendPad(pad, null, function (a, b) { status('Enviando ' + pad.id + ' a la SP… ' + Math.round(a / b * 100) + '%'); });
+      status('Pad ' + pad.id + ' enviado a la SP.'); SPL.toast('Enviado a la SP: ' + pad.id, 'ok');
+    } catch (err) { SPL.fail(err, 'enviar un pad a la SP'); status('No se pudo enviar.'); }
+  }
+  async function fetchFromSp(id) {
+    var P = S.P; if (!P) return;
+    try {
+      var had = P.padById[id]; if (had && M.hasSound(had)) SPL.sampleEd.pushUndo(had);
+      status('Trayendo ' + id + ' de la SP…');
+      var pad = await SPL.dev.fetchPad(P, id, function (a, b) { status('Trayendo ' + id + '… ' + Math.round(a / b * 100) + '%'); });
+      await SPL.audio.preparePad(P, pad); SPL.sampleEd.resetView(pad);
+      SPL.modified = true; S.padId = id; fullRefresh();
+      status('Pad ' + id + ' traído de la SP.');
+    } catch (err) { SPL.fail(err, 'traer un pad de la SP'); }
+  }
+
+  // ---------- patrones ----------
+  function renderPatTabs() {
+    var box = $('pat-tabs'); box.innerHTML = '';
+    SPL.BANKS.forEach(function (b) {
+      var any = S.P && S.P.patterns.some(function (p) { return p.id[0] === b; });
+      var t = el('button', 'tab' + (b === S.patBank ? ' on' : '') + (any ? ' has' : ''), b);
+      t.onclick = function () { S.patBank = b; renderPatTabs(); renderPatGrid(); };
+      box.appendChild(t);
+    });
+  }
+  function renderPatGrid() {
+    var box = $('pat-grid'); box.innerHTML = '';
+    var P = S.P; if (!P) return;
+    for (var i = 0; i < 16; i++) (function (i) {
+      var id = SPL.padLabel(S.patBank, i), pat = M.patternById(P, id);
+      var t = el('button', 'slot' + (pat ? ' used' : '') + (pat && pat === S.pat ? ' sel' : ''));
+      t.appendChild(el('span', 'sid', id));
+      if (pat) {
+        var n = SPL.edit.countNotes(pat);
+        t.appendChild(el('span', 'sbpm', SPL.fmtBpm(pat.bpm)));
+        t.appendChild(el('span', 'snt', n ? n + ' ♪' : 'vacío'));
+        if (pat.isNew) t.classList.add('fresh');
+      } else t.appendChild(el('span', 'snt', '+'));
+      t.onclick = function () {
+        if (pat) selectPattern(pat);
+        else { var np = M.newPattern(P, id, S.pat); SPL.modified = true; selectPattern(np); SPL.toast('Patrón ' + id + ' creado (vacío)', 'ok'); }
+      };
+      box.appendChild(t);
+    })(i);
+  }
+  function selectPattern(pat) {
+    if (!pat) return;
+    var wasPlaying = SPL.audio.player.playing;
+    S.pat = pat; S.sel.clear(); S.patBank = pat.id[0];
+    if (wasPlaying) SPL.audio.player.start(S.P, pat);
+    renderPatTabs(); renderPatGrid(); renderTrackTabs(); renderPadGrid(); syncTransport(); noteInfo(); refreshTitle();
+    SPL.roll.layout(); SPL.roll.scrollTo(0);
+  }
+  function nextFree(fromBank) {
+    var P = S.P;
+    for (var k = 0; k < 10; k++) { var b = SPL.BANKS[(SPL.BANKS.indexOf(fromBank) + k) % 10]; for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (!M.patternById(P, id)) return id; } }
+    return null;
+  }
+
+  // ---------- pistas ----------
+  function renderTrackTabs() {
+    var box = $('track-tabs'); box.innerHTML = '';
+    var P = S.P; if (!P) return;
+    if (!P.tracks.length) { box.appendChild(el('span', 'hint', 'Sin pistas: carga audio en algún pad.')); return; }
+    P.tracks.forEach(function (T) {
+      var n = S.pat && S.pat.clips[T.idx] ? S.pat.clips[T.idx].length : 0;
+      var b = el('button', 'ttab' + (T.idx === S.trackIdx ? ' on' : ''));
+      var dot = el('i', 'dot'); dot.style.background = T.css;
+      b.appendChild(dot); b.appendChild(document.createTextNode(T.name + ' ')); b.appendChild(el('small', null, n ? '(' + n + ')' : ''));
+      b.onclick = function () { S.trackIdx = T.idx; S.sel.clear(); renderTrackTabs(); SPL.roll.layout(); };
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- transporte ----------
+  function syncTransport() {
+    var pat = S.pat, PL = SPL.audio.player;
+    $('btn-play').textContent = PL.playing ? '■ Parar' : '▶ Reproducir';
+    $('btn-play').classList.toggle('on', PL.playing);
+    $('btn-rec').classList.toggle('on', S.rec);
+    if (!pat) return;
+    if (document.activeElement !== $('bpm')) $('bpm').value = SPL.fmtBpm(pat.bpm);
+    var ts = pat.tsNum + '/' + pat.tsDen;
+    if (![].some.call($('ts').options, function (o) { return o.value === ts; })) { var o = el('option', null, ts); o.value = ts; $('ts').appendChild(o); }
+    $('ts').value = ts;
+    if (document.activeElement !== $('bars')) $('bars').value = Math.round(SPL.edit.bars(pat) * 100) / 100;
+    $('tool-draw').classList.toggle('on', S.tool === 'draw');
+    $('tool-erase').classList.toggle('on', S.tool === 'erase');
+    noteInfo();
+  }
+  U.syncZoom = function () { $('zoom').value = Math.round(S.ppb); };
+  function togglePlay(force) {
+    var PL = SPL.audio.player;
+    if (!S.P || !S.pat) return;
+    if (PL.playing && force !== 'start') PL.stop();
+    else if (!PL.playing && force !== 'stop') { PL.swing = S.swing; PL.swingGrid = swingGrid(); PL.start(S.P, S.pat); loopAnim(); }
+    syncTransport();
+  }
+  function swingGrid() { var g = SPL.edit.gridBeats(S.grid); return (g === 0.5 || g === 0.25) ? g : 0.25; }
+  function loopAnim() {
+    var PL = SPL.audio.player;
+    if (!PL.playing) { SPL.roll.redraw(); return; }
+    SPL.roll.follow(PL.position()); SPL.roll.redraw();
+    requestAnimationFrame(loopAnim);
+  }
+  function patEdit(fn) {
+    var pat = S.pat; if (!pat) return;
+    var before = SPL.edit.snapshot(pat);
+    fn(pat);
+    SPL.edit.commit(pat, before);
+    S.sel.clear();
+    if (SPL.audio.player.playing && SPL.audio.player.pat === pat) SPL.audio.player.setBpm(pat.bpm);
+    U.changed();
+  }
+  function undoRedo(isRedo) {
+    var pat = isRedo ? SPL.edit.redo() : SPL.edit.undo();
+    if (!pat) return;
+    S.sel.clear();
+    if (pat !== S.pat) selectPattern(pat);
+    U.changed();
+  }
+
+  // ---------- MIDI desde la SP ----------
+  var recHeld = {};
+  function onMidiPad(id, on, vel) {
+    var P = S.P; if (!P) return;
+    var pad = P.padById[id];
+    if (on) {
+      if (pad) SPL.audio.previewStart(pad, 0, vel);
+      if (SPL.midi.follow && S.padId !== id) selectPad(id);
+      var PL = SPL.audio.player;
+      if (S.rec && PL.playing && pad && S.pat) {
+        var key = M.trackKeyForPad(pad), t = PL.position(), g = SPL.edit.gridBeats(S.grid);
+        if (SPL.midi.quant && g > 0) t = Math.round(t / g) * g;
+        if (t >= S.pat.beats - 1e-6) t = 0;
+        var n = { t: t, d: g > 0 ? g : 0.25, v: vel || 100, k: pad.chromatic ? 60 : M.padNote(pad.index) };
+        var before = SPL.edit.snapshot(S.pat);
+        (S.pat.clips[key] = S.pat.clips[key] || []).push(n);
+        SPL.edit.commit(S.pat, before);
+        recHeld[id] = { n: n, start: PL.position() };
+        if (!M.trackByIdx(P, key)) M.tracks(P);
+        U.changed();
+      }
+    } else {
+      if (pad) SPL.audio.previewStop(pad);
+      var h = recHeld[id]; delete recHeld[id];
+      if (h && SPL.audio.player.playing) {
+        var len = SPL.audio.player.position() - h.start; if (len < 0) len += S.pat.beats;
+        h.n.d = Math.max(0.05, Math.min(len, S.pat.beats - h.n.t)); SPL.roll.redraw();
+      }
+    }
+  }
+  function midiDialog() {
+    var w = el('div'), MI = SPL.midi, sel = el('select'), last = el('p', 'note', 'Toca un pad de la SP…');
+    w.appendChild(el('p', null, 'Conecta la SP-404MK2 por USB (o con cable MIDI) y elige su entrada. Tocar un pad de la SP suena el mismo pad de la app y lo elige en pantalla; con ● Grabar y la reproducción en marcha se escriben las notas en el patrón.'));
+    w.appendChild(row('Entrada MIDI', sel));
+    function chk(label, on, fn) { var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = function () { fn(c.checked); }; l.appendChild(c); l.appendChild(document.createTextNode(' ' + label)); return l; }
+    w.appendChild(chk('Cuantizar lo grabado a la rejilla', MI.quant, function (v) { MI.quant = v; }));
+    w.appendChild(chk('Elegir en pantalla el pad que se toca', MI.follow, function (v) { MI.follow = v; }));
+    w.appendChild(last);
+    w.appendChild(el('p', 'note', 'Play/Stop de la SP llegan si tiene activado «MIDI Sync Out». En el móvil (app de Android) no hay MIDI en la vista web: allí la SP se usa por USB para proyectos y archivos.'));
+    function fill() {
+      sel.innerHTML = '';
+      var ins = MI.inputs();
+      if (!ins.length) { var o = el('option', null, 'No hay entradas MIDI'); o.value = ''; sel.appendChild(o); }
+      ins.forEach(function (i) { var o = el('option', null, i.name); o.value = i.id; if (MI.input && MI.input.id === i.id) o.selected = true; sel.appendChild(o); });
+      $('btn-midi').classList.toggle('on', !!MI.input);
+    }
+    sel.onchange = function () { MI.select(sel.value); fill(); };
+    var tm = setInterval(function () { if (MI.lastMsg) last.textContent = MI.lastMsg; }, 200);
+    var m = modal('MIDI desde la SP-404MK2', w, [{ label: 'Cerrar' }]);
+    m.onClose(function () { clearInterval(tm); });
+    MI.onList = fill;
+    MI.init().then(fill).catch(function (e) { last.textContent = e.message || String(e); sel.disabled = true; });
+  }
+
+  // ---------- otras apps (sh-core) ----------
+  function padItem(p) { return { name: (p.name || p.id), kind: 'pad', wav: p.data.slice().buffer, sr: p.sr, secs: p.frames / p.sr, meta: { pad: p.id, app: 'SP Live Head' } }; }
+  async function patternItem() {
+    var P = S.P, pat = S.pat; if (!P || !pat) return null;
+    var ab = await SPL.audio.renderPattern(P, pat, 1, 0);
+    return { name: P.name + ' ' + pat.id, kind: 'loop', audio: ab, bpm: pat.bpm, meta: { pattern: pat.id, app: 'SP Live Head' } };
+  }
+  function sendItems(items) {
+    var H = SHC(); if (!H) { SPL.toast('Falta sh-core: no se puede enviar a otras apps', 'warn'); return; }
+    H.ui.sendSheet({ from: ME, kinds: items.map(function (i) { return i.kind; }), count: items.length, getItems: async function () { return items; } });
+  }
+  async function acceptItems(items) {
+    if (!S.P) await loadProject(M.newProject('Recibido de otras apps'));
+    var P = S.P, start = S.padId && !P.padById[S.padId] ? S.padId : null, used = 0;
+    for (var k = 0; k < items.length; k++) {
+      var it = items[k]; if (!it.wav) continue;
+      var id = start && k === 0 ? start : null;
+      if (!id) { for (var b = 0; b < 10 && !id; b++) { var bank = SPL.BANKS[(SPL.BANKS.indexOf(S.padBank) + b) % 10]; for (var i = 0; i < 16; i++) { var c = SPL.padLabel(bank, i); if (!P.padById[c]) { id = c; break; } } } }
+      if (!id) { SPL.toast('No quedan pads libres', 'warn'); break; }
+      await loadAudioIntoPad(id, new File([it.wav], String(it.name || 'audio').replace(/[\\\/:*?"<>|]+/g, '-').slice(0, 60) + '.wav', { type: 'audio/wav' }));
+      used++;
+    }
+    if (used) SPL.toast(used + ' audio(s) cargados en pads', 'ok');
+    return used > 0;
+  }
+  var menu = null;
+  function setupMenu() {
+    var H = SHC();
+    if (!H || !H.ui || !H.ui.menu) { $('btn-menu').hidden = true; return; }
+    var it = function (label, icon, run, hint, show) { return { label: label, icon: icon, run: run, hint: hint, show: show }; };
+    var has = function () { return !!S.P; };
+    menu = H.ui.menu({
+      me: ME, name: 'SP Live Head', version: SPL.version, button: '#btn-menu',
+      proyecto: [it('Proyecto nuevo', '✚', newProject), it('Abrir proyecto (.zip / .splive)…', '📂', function () { $('btn-open').click(); }, 'De la SP-404MK2, de la app o de Ableton'),
+        it('Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
+        it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has), it('Descargar archivo del proyecto (.splive)', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
+      importar: [it('SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, 'Proyectos, archivos y pads de la máquina'),
+        it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, null, has),
+        it('MIDI desde la SP-404MK2', '🎹', midiDialog)],
+      exportar: [it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
+      apps: { kinds: ['pad', 'loop'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
+        provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
+        extra: [it('Enviar el patrón (audio) a otra app…', '🔁', async function () { var x = await patternItem(); if (x) sendItems([x]); }, null, has)] },
+      ayuda: [it('Avisos del proyecto', '⚠', function () { $('btn-warn').click(); }, null, has)],
+      report: function () { SPL.downloadReport(SPL.lastError, SPL.lastWhere || 'menú'); }
+    });
+  }
+
+  // ---------- arranque ----------
+  U.init = function () {
+    $('ver').textContent = 'v' + SPL.version;
+    $('foot-ver').textContent = SPL.app + ' v' + SPL.version;
+    SPL.roll.init($('roll-wrap'));
+    SPL.edit.GRIDS.forEach(function (g) { var o = document.createElement('option'); o.value = g.id; o.textContent = g.label; if (g.id === S.grid) o.selected = true; $('grid').appendChild(o); });
+    var fi = $('file'), fd = $('folder');
+    $('btn-open').onclick = function () { fi.value = ''; fi.click(); };
+    $('btn-open2').onclick = $('btn-open').onclick;
+    fi.onchange = function () { if (fi.files[0]) openFile(fi.files[0]); };
+    $('btn-folder').onclick = function () { fd.value = ''; fd.click(); };
+    $('btn-folder2').onclick = $('btn-folder').onclick;
+    fd.onchange = function () { if (fd.files && fd.files.length) openFile(fd.files); };
+    $('btn-new').onclick = $('btn-new2').onclick = newProject;
+    $('btn-save').onclick = function () { saveInApp(); };
+    $('btn-wav').onclick = exportAudioDialog;
+    $('btn-live').onclick = exportLive;
+    $('btn-lib').onclick = $('btn-lib2').onclick = libraryDialog;
+    $('btn-usb').onclick = $('btn-usb2').onclick = function () { SPL.dev.dialog(U); };
+    $('btn-midi').onclick = midiDialog;
+    $('btn-report').onclick = function () { SPL.downloadReport(SPL.lastError, SPL.lastWhere || 'botón del informe'); };
+    $('btn-warn').onclick = function () {
+      var P = S.P, box = $('warn-box');
+      box.hidden = !box.hidden; box.innerHTML = '';
+      if (!P || !P.warnings.length) box.appendChild(el('p', null, 'Sin avisos.'));
+      else P.warnings.forEach(function (w) { box.appendChild(el('p', null, '• ' + w)); });
+    };
+    window.addEventListener('dragover', function (e) { e.preventDefault(); });
+    window.addEventListener('drop', function (e) {
+      e.preventDefault();
+      if (!e.dataTransfer) return;
+      filesFromDrop(e.dataTransfer).then(function (list) {
+        if (list.length === 1 && isAudio(list[0]) && S.P) { U.loadIntoSelectedPad(list[0]); return; }
+        if (list.length === 1) openFile(list[0]); else if (list.length) openFile(list);
+      });
+    });
+    SPL.dev.onChange(function (V) {
+      var on = V.connected();
+      $('btn-usb').classList.toggle('on', on);
+      var b = $('dev-badge'); b.hidden = !on; b.textContent = on ? 'SP conectada · proyecto ' + ((V.st && V.st.project | 0) + 1) : '';
+      if (S.P) renderPadEditor();
+    });
+    SPL.midi.onPad = onMidiPad;
+    SPL.midi.onTransport = function (k) { togglePlay(k === 'start' ? 'start' : 'stop'); };
+    if (SPL.midi.supported()) { try { if (localStorage.getItem('splive.midiIn')) SPL.midi.init().then(function () { $('btn-midi').classList.toggle('on', !!SPL.midi.input); }).catch(function () { }); } catch (e) { } }
+
+    $('btn-play').onclick = function () { togglePlay(); };
+    $('btn-rec').onclick = function () { S.rec = !S.rec; syncTransport(); if (S.rec && !SPL.midi.input) SPL.toast('Para grabar, elige la entrada MIDI de la SP (🎹 MIDI) y pulsa ▶', 'warn'); };
+    $('btn-undo').onclick = function () { undoRedo(false); };
+    $('btn-redo').onclick = function () { undoRedo(true); };
+    $('bpm').onchange = function () { var v = SPL.clamp(parseFloat($('bpm').value) || 120, 20, 300); patEdit(function (p) { p.bpm = Math.round(v * 10) / 10; }); };
+    $('ts').onchange = function () { var m = $('ts').value.split('/'); patEdit(function (p) { SPL.edit.setTimeSig(p, Number(m[0]), Number(m[1])); }); };
+    $('bars').onchange = function () { var v = SPL.clamp(Math.round(parseFloat($('bars').value) || 1), 1, 64); patEdit(function (p) { SPL.edit.setBars(p, v); }); };
+    $('btn-double').onclick = function () { patEdit(function (p) { if (p.beats < 64 * 4) SPL.edit.double(p); }); };
+    $('grid').onchange = function () { S.grid = $('grid').value; SPL.audio.player.swingGrid = swingGrid(); $('btn-quant').disabled = (S.grid === 'free'); SPL.roll.redraw(); };
+    $('btn-quant').onclick = function () {
+      var g = SPL.edit.gridBeats(S.grid), cnt = 0;
+      patEdit(function (p) { cnt = SPL.edit.quantize(p, g); });
+      SPL.toast('Cuantizado a ' + $('grid').selectedOptions[0].textContent + ': ' + cnt + ' nota(s) movida(s)', 'ok');
+    };
+    $('swing').oninput = function () { S.swing = Number($('swing').value); $('swing-v').textContent = S.swing + '%'; SPL.audio.player.swing = S.swing; SPL.audio.player.swingGrid = swingGrid(); };
+    $('btn-swing').onclick = function () {
+      if (S.swing <= 50) { SPL.toast('Sube el swing por encima de 50 % para aplicarlo', 'warn'); return; }
+      var pct = S.swing, g = swingGrid();
+      patEdit(function (p) { SPL.edit.applySwing(p, g, pct); });
+      $('swing').value = 50; $('swing').oninput();
+      SPL.toast('Swing aplicado a las notas', 'ok');
+    };
+    $('zoom').oninput = function () { S.ppb = Number($('zoom').value); SPL.roll.layout(); };
+    $('tool-draw').onclick = function () { S.tool = 'draw'; syncTransport(); };
+    $('tool-erase').onclick = function () { S.tool = 'erase'; syncTransport(); };
+    $('btn-clear-track').onclick = function () { if (S.pat && S.trackIdx != null) patEdit(function (p) { SPL.edit.clearTrack(p, S.trackIdx); }); };
+    $('btn-pat-clear').onclick = function () { if (S.pat) patEdit(function (p) { SPL.edit.clearPattern(p); }); };
+    $('btn-pat-dup').onclick = function () {
+      var P = S.P, pat = S.pat; if (!pat) return;
+      var id = nextFree(pat.id[0]);
+      if (!id) { SPL.toast('No quedan huecos libres', 'warn'); return; }
+      var np = M.newPattern(P, id, pat);
+      SPL.edit.copyInto(pat, np);
+      SPL.modified = true; selectPattern(np);
+      SPL.toast('Patrón duplicado en ' + id, 'ok');
+    };
+    $('btn-pat-del').onclick = function () {
+      var P = S.P, pat = S.pat; if (!pat) return;
+      if (P.patterns.length <= 1) { SPL.toast('Debe quedar al menos un patrón', 'warn'); return; }
+      if (SPL.edit.countNotes(pat) && !confirm('¿Eliminar el patrón ' + pat.id + ' con sus notas?')) return;
+      SPL.audio.player.stop(true);
+      M.deletePattern(P, pat);
+      SPL.modified = true; selectPattern(P.patterns[0]);
+    };
+    window.addEventListener('keydown', function (e) {
+      var tag = (e.target && e.target.tagName) || '';
+      var typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+      var mod = e.ctrlKey || e.metaKey, k = e.key;
+      if (!$('modal').hidden) { if (k === 'Escape') { $('modal').hidden = true; } return; }
+      if (document.querySelector('.shm-ov.on, .shc-ov')) return;
+      if (mod && k.toLowerCase() === 's') { e.preventDefault(); if (S.P) saveInApp(); return; }
+      if (typing && !(mod && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y'))) { if (k === 'Enter') e.target.blur(); return; }
+      if (k === ' ') { e.preventDefault(); togglePlay(); }
+      else if (k === 'Delete' || k === 'Backspace') { if (SPL.roll.deleteSelected()) e.preventDefault(); }
+      else if (mod && k.toLowerCase() === 'z') { e.preventDefault(); undoRedo(e.shiftKey); }
+      else if (mod && k.toLowerCase() === 'y') { e.preventDefault(); undoRedo(true); }
+      else if (mod && k.toLowerCase() === 'a') { e.preventDefault(); SPL.roll.selectAll(); }
+      else if (k === 'Escape') { S.sel.clear(); SPL.roll.redraw(); }
+      else if (!mod && k.toLowerCase() === 'e') { S.tool = S.tool === 'erase' ? 'draw' : 'erase'; syncTransport(); }
+    });
+    window.addEventListener('beforeunload', function (e) { if (SPL.modified) { e.preventDefault(); e.returnValue = ''; } });
+    SPL.audio.player.onStop = function () { syncTransport(); SPL.roll.redraw(); };
+    setupMenu();
+    SPL.step('Interfaz lista');
+  };
+  document.addEventListener('DOMContentLoaded', function () { try { U.init(); } catch (e) { SPL.fail(e, 'iniciar la interfaz'); } });
+})();
