@@ -409,8 +409,8 @@
       t.addEventListener('dragleave', function () { t.classList.remove('over'); });
       t.addEventListener('drop', function (e) {
         e.preventDefault(); e.stopPropagation(); t.classList.remove('over');
-        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f && isAudio(f)) loadAudioIntoPad(id, f);
+        if (!e.dataTransfer) return;
+        filesFromDrop(e.dataTransfer).then(function (list) { var au = list.filter(isAudio); if (au.length) loadManyIntoPads(id, au); });
       });
       box.appendChild(t);
     })(i);
@@ -458,11 +458,40 @@
     } catch (err) { SPL.fail(err, 'cargar audio en un pad'); }
   }
   U.loadIntoSelectedPad = function (file) { if (!S.P) return; return loadAudioIntoPad(S.padId || SPL.padLabel(S.padBank, 0), file); };
+  /* Uno o varios audios (del gestor de archivos, una carpeta o arrastrados): el primero en el pad elegido y los demás en los
+     pads siguientes (A16 → B01…), ordenados por nombre. Si alguno de esos pads tiene muestra, se pregunta antes. */
+  var natCmp = function (a, b) { return String(a.webkitRelativePath || a.name).localeCompare(String(b.webkitRelativePath || b.name), undefined, { numeric: true, sensitivity: 'base' }); };
+  async function loadManyIntoPads(startId, files) {
+    var P = S.P; if (!P) return;
+    var list = Array.prototype.slice.call(files || []).filter(isAudio).sort(natCmp);
+    if (!list.length) { SPL.toast('No hay audios (WAV, AIFF, MP3, FLAC, OGG, M4A)', 'warn'); return; }
+    if (list.length === 1) return loadAudioIntoPad(startId, list[0]);
+    var b0 = SPL.BANKS.indexOf(startId[0]), i0 = Number(startId.slice(1)) - 1, ids = [];
+    for (var k = b0 * 16 + i0; k < 160 && ids.length < list.length; k++) ids.push(SPL.padLabel(SPL.BANKS[Math.floor(k / 16)], k % 16));
+    var extra = list.length - ids.length;
+    var busy = ids.filter(function (id) { return M.hasSound(P.padById[id]); });
+    if (busy.length && !confirm(list.length + ' audios irán de ' + ids[0] + ' a ' + ids[ids.length - 1] + '. ' + busy.length + ' de esos pads ya tienen muestra (' + busy.slice(0, 6).join(', ') + (busy.length > 6 ? '…' : '') + ') y se sustituirán. ¿Seguir?')) return;
+    var done = 0;
+    for (var j = 0; j < ids.length; j++) {
+      status('Cargando ' + (j + 1) + '/' + ids.length + ': «' + list[j].name + '» en ' + ids[j] + '…');
+      if (await loadAudioIntoPad(ids[j], list[j])) done++;
+    }
+    S.padId = startId; S.padBank = startId[0]; fullRefresh();
+    var msg = done + ' audio(s) cargados de ' + ids[0] + ' a ' + ids[ids.length - 1] + (extra > 0 ? ' (' + extra + ' no caben: ya no quedan pads)' : '');
+    status(msg); SPL.toast(msg, extra > 0 ? 'warn' : 'ok');
+  }
+  U.loadManyIntoPads = loadManyIntoPads;
   function pickAudio(id) {
     var fi = $('audio-file');
-    fi.value = ''; fi.onchange = function () { if (fi.files[0]) loadAudioIntoPad(id, fi.files[0]); };
+    fi.value = ''; fi.onchange = function () { if (fi.files.length) loadManyIntoPads(id, fi.files); };
     fi.click();
   }
+  function pickFolder(id) {
+    var fi = $('audio-folder');
+    fi.value = ''; fi.onchange = function () { if (fi.files.length) loadManyIntoPads(id, fi.files); };
+    fi.click();
+  }
+  var canFolder = function () { return 'webkitdirectory' in document.createElement('input') && !window.SHUsb && !/Android/i.test(navigator.userAgent); };
 
   function renderPadEditor() {
     var box = $('pad-editor'); box.innerHTML = '';
@@ -472,9 +501,10 @@
     if (!pad) {
       var w = el('div', 'ed-empty');
       w.appendChild(el('b', null, id + ' · vacío'));
-      var b = el('button', 'primary', '📂 Cargar audio'); b.onclick = function () { pickAudio(id); }; w.appendChild(b);
+      var b = el('button', 'primary', '📂 Cargar audio'); b.title = 'Uno o varios: los demás van a los pads siguientes'; b.onclick = function () { pickAudio(id); }; w.appendChild(b);
+      if (canFolder()) { var fo = el('button', null, '🗂 Cargar carpeta'); fo.title = 'Todos los audios de una carpeta, desde este pad'; fo.onclick = function () { pickFolder(id); }; w.appendChild(fo); }
       if (SPL.dev.connected()) { var fb = el('button', null, '⬇ Traer de la SP'); fb.onclick = function () { fetchFromSp(id); }; w.appendChild(fb); }
-      w.appendChild(el('p', 'hint', 'También puedes arrastrar un audio (WAV, AIFF, MP3, FLAC) encima del pad.'));
+      w.appendChild(el('p', 'hint', 'Puedes elegir varios audios a la vez en el gestor de archivos (van a este pad y los siguientes), o arrastrar audios o una carpeta encima del pad.'));
       box.appendChild(w);
       return;
     }
@@ -802,7 +832,8 @@
         it('Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
         it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has), it('Descargar archivo del proyecto (.splive)', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
       importar: [it('SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, 'Proyectos, archivos y pads de la máquina'),
-        it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, null, has),
+        it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Uno o varios (van a los pads siguientes)', has),
+        it('Cargar una carpeta de audios', '🗂', function () { if (S.P) pickFolder(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Desde el pad elegido', function () { return !!S.P && canFolder(); }),
         it('MIDI desde la SP-404MK2', '🎹', midiDialog)],
       exportar: [it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
@@ -858,7 +889,7 @@
       e.preventDefault();
       if (!e.dataTransfer) return;
       filesFromDrop(e.dataTransfer).then(function (list) {
-        if (list.length === 1 && isAudio(list[0]) && S.P) { U.loadIntoSelectedPad(list[0]); return; }
+        if (S.P && list.length && list.every(isAudio)) { loadManyIntoPads(S.padId || SPL.padLabel(S.padBank, 0), list); return; }
         if (list.length === 1) openFile(list[0]); else if (list.length) openFile(list);
       });
     });
