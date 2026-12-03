@@ -4,7 +4,8 @@
   'use strict';
   var SPL = window.SPL;
   var R = SPL.roll = {};
-  var LABEL_W = 156, RULER_H = 26, VEL_H = 74, PAD_Y = 6;
+  var LABEL_W = 156, RULER_H = 26, VEL_H = 74, PAD_Y = 6, NARROW = false;
+  var touches = new Map(), pinch = null;   // dos dedos: zoom (pellizcar) y desplazar
   var NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   var wrap, scroller, spacer, cv, g, dpr = 1, W = 0, H = 0;
   var C = { bg: '#15110d', row: '#1b1612', rowAlt: '#201a15', rowBlack: '#17120e', bar: '#5a4a3a', beat: '#3a3026', sub: '#28211b', text: '#d8cfc4', dim: '#7a6e62', accent: '#ff7a1a', play: '#ffd27a' };
@@ -20,10 +21,10 @@
     g = cv.getContext('2d');
     scroller.addEventListener('scroll', R.redraw);
     new ResizeObserver(function () { R.layout(); }).observe(scroller);
-    cv.addEventListener('pointerdown', down);
-    cv.addEventListener('pointermove', move);
-    cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointerdown', function (e) { if (touchDown(e)) return; down(e); });
+    cv.addEventListener('pointermove', function (e) { if (touchMove(e)) return; move(e); });
+    cv.addEventListener('pointerup', function (e) { touchUp(e); up(e); });
+    cv.addEventListener('pointercancel', function (e) { touchUp(e); up(e); });
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('wheel', function (e) {
       if (e.ctrlKey || e.metaKey) {                      // zoom horizontal con Ctrl/Cmd + rueda
@@ -70,12 +71,15 @@
     var S = SPL.state;
     model = buildModel();
     W = scroller.clientWidth; H = scroller.clientHeight;
+    NARROW = W < 640;                                   // móvil: columna de nombres estrecha para dejar sitio a la rejilla
+    LABEL_W = !NARROW ? 156 : (model && model.kind === 'chrom' ? 66 : 104);
     dpr = window.devicePixelRatio || 1;
     cv.width = Math.max(1, Math.round(W * dpr)); cv.height = Math.max(1, Math.round(H * dpr));
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
     if (model) {
       var avail = H - RULER_H - VEL_H - PAD_Y - 2;
       model.rowH = Math.max(model.rowH, Math.min(model.kind === 'drum' ? 40 : 26, Math.floor(avail / model.n)));
+      model.rowH = Math.round(SPL.clamp(model.rowH * (S.rowZoom || 1), 10, 72));
       spacer.style.width = (LABEL_W + model.pat.beats * S.ppb + 40) + 'px';
       spacer.style.height = (RULER_H + model.n * model.rowH + PAD_Y + VEL_H) + 'px';
     } else { spacer.style.width = '1px'; spacer.style.height = '1px'; }
@@ -194,15 +198,16 @@
       g.fillStyle = hl ? '#2a2315' : (m.kind === 'chrom' ? (L.black ? '#15110d' : '#211b16') : (j % 2 ? '#1b1612' : '#18130f'));
       g.fillRect(0, ly, LABEL_W - 1, m.rowH - 1);
       g.fillStyle = L.dim ? C.dim : (hl ? C.accent : C.text); g.font = '600 11px system-ui, sans-serif'; g.textBaseline = 'middle';
-      g.fillText(L.a, 8, ly + m.rowH / 2);
-      g.font = '11px system-ui, sans-serif'; g.fillStyle = L.dim ? '#5a5046' : '#b3a79a';
-      var txt = L.b; while (txt.length > 3 && g.measureText(txt).width > LABEL_W - 48) txt = txt.slice(0, -2);
-      g.fillText(txt === L.b ? txt : txt + '…', 40, ly + m.rowH / 2);
+      var lx = NARROW ? 5 : 8, bx = NARROW ? (m.kind === 'chrom' ? 36 : 25) : 40;
+      g.fillText(L.a, lx, ly + m.rowH / 2);
+      g.font = (NARROW ? '10px' : '11px') + ' system-ui, sans-serif'; g.fillStyle = L.dim ? '#5a5046' : '#b3a79a';
+      var txt = L.b; while (txt.length > 3 && g.measureText(txt).width > LABEL_W - bx - 6) txt = txt.slice(0, -2);
+      g.fillText(txt === L.b ? txt : txt + '…', bx, ly + m.rowH / 2);
     }
     g.fillStyle = '#120e0b'; g.fillRect(0, 0, LABEL_W, RULER_H);
-    g.fillStyle = C.dim; g.font = '10px system-ui, sans-serif'; g.fillText(m.kind === 'drum' ? 'PAD' : 'NOTA / SEMITONO', 8, 13);
+    g.fillStyle = C.dim; g.font = '10px system-ui, sans-serif'; g.fillText(m.kind === 'drum' ? 'PAD' : (NARROW ? 'NOTA' : 'NOTA / SEMITONO'), NARROW ? 5 : 8, 13);
     g.fillStyle = '#120e0b'; g.fillRect(0, vy0 - 4, LABEL_W, VEL_H);
-    g.fillStyle = C.dim; g.fillText('VELOCIDAD', 8, vy0 + 10);
+    g.fillStyle = C.dim; g.fillText(NARROW ? 'VEL.' : 'VELOCIDAD', NARROW ? 5 : 8, vy0 + 10);
     g.fillStyle = '#3a3229'; g.fillRect(LABEL_W - 1, 0, 1, H);
   }
 
@@ -290,6 +295,46 @@
     SPL.ui.changedLive();
     R.redraw();
   }
+
+  // ---- dos dedos: pellizcar = zoom (horizontal: tiempo; vertical: alto de las filas), arrastrar = desplazar ----
+  function touchDown(e) {
+    if (e.pointerType !== 'touch') return false;
+    touches.set(e.pointerId, pos(e));
+    if (touches.size < 2) return false;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
+    if (touches.size === 2 && model) {
+      if (drag) {                                       // el primer dedo pudo crear o mover una nota: se deshace
+        SPL.edit.restore(model.pat, drag.before); SPL.state.sel.clear(); drag = null;
+        R.layout(); SPL.ui.changedLive();
+      }
+      var S = SPL.state, a = Array.from(touches.values()), cx = (a[0].x + a[1].x) / 2, cy = (a[0].y + a[1].y) / 2;
+      pinch = { dx: Math.abs(a[0].x - a[1].x), dy: Math.abs(a[0].y - a[1].y), ppb: S.ppb, rz: S.rowZoom || 1, rowH: model.rowH,
+        beat: (cx - LABEL_W + scroller.scrollLeft) / S.ppb, row: (cy - RULER_H + scroller.scrollTop) / model.rowH };
+    }
+    return true;
+  }
+  function touchMove(e) {
+    if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return false;
+    touches.set(e.pointerId, pos(e));
+    if (!pinch) return touches.size >= 2;
+    if (touches.size < 2) return true;
+    var S = SPL.state, a = Array.from(touches.values()), cx = (a[0].x + a[1].x) / 2, cy = (a[0].y + a[1].y) / 2;
+    var dx = Math.abs(a[0].x - a[1].x), dy = Math.abs(a[0].y - a[1].y);
+    if (pinch.dx > 40) S.ppb = SPL.clamp(pinch.ppb * dx / pinch.dx, 14, 400);
+    if (pinch.dy > 40) S.rowZoom = SPL.clamp(pinch.rz * dy / pinch.dy, 0.4, 3);
+    if (SPL.ui && SPL.ui.syncZoom) SPL.ui.syncZoom();
+    R.layout();
+    scroller.scrollLeft = Math.max(0, pinch.beat * S.ppb - (cx - LABEL_W));
+    scroller.scrollTop = Math.max(0, pinch.row * model.rowH - (cy - RULER_H));
+    R.drawNow();
+    return true;
+  }
+  function touchUp(e) {
+    if (e.pointerType !== 'touch') return;
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+  }
+  R.touchState = function () { return { touches: touches.size, pinch: !!pinch }; };
 
   function removeNote(n) {
     var notes = model.pat.clips[model.T.idx] || [], i = notes.indexOf(n);

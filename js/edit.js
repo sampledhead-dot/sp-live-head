@@ -13,6 +13,7 @@
     pat.clips = o.clips; pat.beats = o.beats; pat.bpm = o.bpm; pat.tsNum = o.tsNum; pat.tsDen = o.tsDen;
   }
   E.snapshot = snap;
+  E.restore = restore;
   E.commit = function (pat, before) {            // se llama tras un cambio; before = snap(pat) anterior
     if (snap(pat) === before) return false;
     undo.push({ pat: pat, s: before });

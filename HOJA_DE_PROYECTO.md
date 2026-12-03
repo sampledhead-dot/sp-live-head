@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.6 (03-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.7 (03-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -44,7 +44,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - **MIDI**: notas 12–91 (canal 1 = A–E, canal 2 = F–J); o = (nota − 12) mod 16, pad = (3 − ⌊o/4⌋)·4 + o mod 4 + 1.
 
 ## Reglas permanentes
-- **Móvil (≤ 900 px)**: una vista cada vez con las pestañas Pads · Patrones · Notas; no apilar todo en una página.
+- **Móvil (≤ 900 px)**: una vista cada vez con las pestañas Pads · Patrones · Notas; no apilar todo en una página. En la rejilla, un dedo edita y dos dedos hacen zoom (pellizcar) y desplazan.
 0. **Modos de disparo como en la SP** (corrección del usuario): GATE y LOOP son dos interruptores independientes; con los dos apagados el pad es ONE SHOT, que es lo normal. ONE SHOT suena entero; GATE suena mientras se pulsa; GATE + LOOP suena en bucle mientras se pulsa; LOOP sin GATE suena en bucle hasta que se vuelve a tocar el pad. Al enviar a la SP: flag One Shot (32) solo con los dos apagados.
 1. **Live necesita ≥ 2 escenas**: con una sola, Live 12.4 se cierra. Se añade una escena «(vacia)» y se ignora al abrir.
 2. Ids de puntero únicos y NextPointeeId al día; una ranura por escena en cada ClipSlotList.
@@ -65,7 +65,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `midi.py`: reparto de notas, tocar/soltar, duplicados, grabar, Start/Stop.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Límites conocidos (26.12.6)
+## Límites conocidos (26.12.7)
 - **USB y MIDI sin probar con la SP real** ni en un móvil: probado con una SP simulada que sigue la especificación de SparkyMK2 (verificada por ellos con el firmware 5.52; la SP del usuario tiene el 5.50).
 - **Android**: el WebView no tiene Web MIDI (allí la SP se usa por USB para proyectos y archivos). Elegir carpeta no existe en Android: usar el zip o el USB.
 - Abrir un proyecto por USB baja las muestras a ~2 MB/s (un proyecto grande tarda).
@@ -75,6 +75,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.7** (03-12-2026) — **Rejilla en el móvil**: columna de nombres estrecha (66 px en cromático, 104 px en bancos; 156 px en el ordenador) y **dos dedos** en la rejilla: pellizcar en horizontal = zoom de tiempo, en vertical = alto de las filas, arrastrar = desplazar. Si el primer dedo había creado o movido una nota, se deshace al poner el segundo. (Informe del usuario.)
 - **26.12.6** (03-12-2026) — **Móvil**: en pantallas estrechas se ve una cosa cada vez, con pestañas abajo: **Pads** (bancos, pads y editor de muestra), **Patrones** y **Notas** (rejilla). Tocar otra vez el patrón elegido abre sus notas. Los ajustes poco usados del patrón (compás, compases, ×2, cuantizar, swing) quedan tras «⋯ Más»; las herramientas de la rejilla solo salen en Notas. (Informe del usuario: en Android solo se veían los pads.)
 - **26.12.5** (03-12-2026) — **v2**: modelo propio (`.splive`), editor de muestra como en la SP, cargar audio en pads, SP-404MK2 por USB (proyectos, archivos, enviar/traer pads, copia), MIDI desde la SP, menú ☰ y «Enviar a…» (sh-core 1.8.0), estética e icono de Sampled Head, GATE y LOOP independientes (LOOP sin GATE = enganche hasta el siguiente toque), web en la raíz del repo, publicada en SH-apps (portal, Windows, Mac, Android y apps de todas). Pruebas: 7 archivos, todo OK.
 - **1.1.0** (02-12-2026) — Abre proyectos de la SP directamente (carpeta o zip), «Mis proyectos», exportar audio de escenas (WAV/MP3), exportar a Live 12.
