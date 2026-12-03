@@ -27,6 +27,11 @@
     var parts = path.split('/'); for (var i = parts.length - 1; i > 1; i--) { var d = parts.slice(0, i).join('/'); if (d.length > 1 && d !== '/SP404REMOTE/' && d !== '/SP404REMOTE//') this.dirs.add(d); }
   };
   /* Carga los pads de un PADCONF.BIN (big-endian) como estado vivo (little-endian en el bloque 1E) */
+  /* golpe de pad en la SP: lo elige, empieza a sonar y (con sesión abierta) manda 7D sin que se lo pidan */
+  Sim.prototype.hit = function (bank, pad, push) {
+    this.selBank = bank; this.selPad = pad; this.hitAt = Date.now();
+    if (push !== false) { var a = new Uint8Array(147); a[0] = 0x7D; a[1] = this.project; this.out(5, a); }
+  };
   Sim.prototype.loadPadconf = function (u8) {
     var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     for (var w = 0; w < 28; w++) this.settings[w] = dv.getUint32(0x10 + w * 4, false);
@@ -55,7 +60,13 @@
     var p = m.p, T = this.T, self = this;
     if (m.ch === 5) {
       var c = p[0]; this.log.push('c5 ' + c.toString(16));
-      if (c === 0xFE) { var s = new Uint8Array(19); s[0] = 0x7E; s[1] = this.project; s[3] = 1; s[5] = 2; return this.out(5, s); }
+      if (c === 0xFE) {
+        var s = new Uint8Array(19); s[0] = 0x7E; s[1] = this.project;
+        s[3] = this.selBank == null ? 1 : this.selBank; s[5] = this.selPad == null ? 2 : this.selPad; s[12] = this.mode || 0;
+        var pos = this.hitAt == null ? 0xFFFFFFFF : 512 + Math.round((Date.now() - this.hitAt) * 48);
+        if (this.hitAt != null && Date.now() - this.hitAt > 1500) pos = 0xFFFFFFFF;
+        s.set(le32(pos), 8); return this.out(5, s);
+      }
       if (c === 0xFD) {
         var a = new Uint8Array(147); a[0] = 0x7D; a[1] = p[1];
         for (var w = 0; w < 28; w++) a.set(le32(this.settings[w]), 3 + w * 4);

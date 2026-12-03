@@ -633,6 +633,23 @@
       }
     }
   }
+  /* La SP por USB: el pad que tocas o eliges en la SP se elige en la app (como la app de Roland) */
+  function onSpFollow(id, hit) {
+    var P = S.P; if (!P) return;
+    var PL = SPL.audio.player;
+    if (U.isMobile() && S.view !== 'pads' && !PL.playing && !S.rec) U.view('pads');
+    if (S.padId !== id || id[0] !== S.padBank) selectPad(id);
+    if (!hit) return;
+    var tile = document.querySelector('#pad-grid .pad[data-id="' + id + '"]');
+    if (tile) { tile.classList.remove('hit'); void tile.offsetWidth; tile.classList.add('hit'); setTimeout(function () { tile.classList.remove('hit'); }, 220); }
+    var pad = P.padById[id];
+    if (pad && SPL.dev.follow.sound) {
+      SPL.audio.previewStart(pad, 0, 110);
+      if (pad.gate) setTimeout(function () { SPL.audio.previewStop(pad); }, 400);
+    }
+  }
+  U.onSpFollow = onSpFollow;
+
   function midiDialog() {
     var w = el('div'), MI = SPL.midi, sel = el('select'), last = el('p', 'note', 'Toca un pad de la SP…');
     w.appendChild(el('p', null, 'Conecta la SP-404MK2 por USB (o con cable MIDI) y elige su entrada. Tocar un pad de la SP suena el mismo pad de la app y lo elige en pantalla; con ● Grabar y la reproducción en marcha se escriben las notas en el patrón.'));
@@ -640,8 +657,15 @@
     function chk(label, on, fn) { var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = function () { fn(c.checked); }; l.appendChild(c); l.appendChild(document.createTextNode(' ' + label)); return l; }
     w.appendChild(chk('Cuantizar lo grabado a la rejilla', MI.quant, function (v) { MI.quant = v; }));
     w.appendChild(chk('Elegir en pantalla el pad que se toca', MI.follow, function (v) { MI.follow = v; }));
+    var nm = el('select');
+    [['auto', 'Automático'], ['B', 'B · notas 12–91, canales 1–2'], ['A', 'A · un canal por banco, notas 36–51']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; if (MI.noteMode === o[0]) op.selected = true; nm.appendChild(op); });
+    nm.onchange = function () { MI.setNoteMode(nm.value); };
+    w.appendChild(row('Notas de la SP', nm));
+    var mon = el('pre', 'midimon', '');
+    w.appendChild(el('p', 'hint', 'Monitor: lo último que llega de la SP (para ver qué manda cada pad).'));
+    w.appendChild(mon);
     w.appendChild(last);
-    w.appendChild(el('p', 'note', 'Play/Stop de la SP llegan si tiene activado «MIDI Sync Out». En el móvil (app de Android) no hay MIDI en la vista web: allí la SP se usa por USB para proyectos y archivos.'));
+    w.appendChild(el('p', 'note', 'Play/Stop de la SP llegan si tiene activado «MIDI Sync Out». En la app de Android la vista web no trae MIDI: allí usa 🔌 SP-404 USB, que también sigue los pads que tocas en la SP.'));
     function fill() {
       sel.innerHTML = '';
       var ins = MI.inputs();
@@ -650,7 +674,7 @@
       $('btn-midi').classList.toggle('on', !!MI.input);
     }
     sel.onchange = function () { MI.select(sel.value); fill(); };
-    var tm = setInterval(function () { if (MI.lastMsg) last.textContent = MI.lastMsg; }, 200);
+    var tm = setInterval(function () { if (MI.lastMsg) last.textContent = MI.lastMsg; mon.textContent = MI.log.slice().reverse().join('\n') || '(nada todavía)'; }, 200);
     var m = modal('MIDI desde la SP-404MK2', w, [{ label: 'Cerrar' }]);
     m.onClose(function () { clearInterval(tm); });
     MI.onList = fill;
@@ -759,6 +783,7 @@
       var b = $('dev-badge'); b.hidden = !on; b.textContent = on ? 'SP conectada · proyecto ' + ((V.st && V.st.project | 0) + 1) : '';
       if (S.P) renderPadEditor();
     });
+    SPL.dev.onFollow = onSpFollow;
     SPL.midi.onPad = onMidiPad;
     SPL.midi.onTransport = function (k) { togglePlay(k === 'start' ? 'start' : 'stop'); };
     if (SPL.midi.supported()) { try { if (localStorage.getItem('splive.midiIn')) SPL.midi.init().then(function () { $('btn-midi').classList.toggle('on', !!SPL.midi.input); }).catch(function () { }); } catch (e) { } }

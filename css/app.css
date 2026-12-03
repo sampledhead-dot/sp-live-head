@@ -222,3 +222,8 @@ button.link { background: none; border: 0; padding: 2px 3px; color: var(--accent
   footer { padding: 4px 10px; }
 }
 @media (max-width: 900px) { #editor.view-roll .transport .zoomc { display: inline-flex; } }
+
+.pad.hit { background: var(--accent); border-color: var(--accent-hi); transition: none; }
+.pad.hit .pname, .pad.hit .pn { color: #fff; }
+.devfollow { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; min-height: 4.5em; max-height: 10em; overflow: auto; margin: 0; }

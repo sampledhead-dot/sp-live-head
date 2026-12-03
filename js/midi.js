@@ -14,7 +14,21 @@
   var held = {};
 
   MI.supported = function () { return !!(navigator.requestMIDIAccess); };
+  /* Dos repartos de notas de la SP-404MK2 (ajuste MIDI de la máquina):
+     B (medido con la SP del usuario): notas 12–91, canal 1 = bancos A–E, canal 2 = F–J.
+     A: un canal por banco (1–10 = A–J), notas 36–51 (pad 13 = 36 … pad 1 = 48), como los patrones exportados a MIDI.
+     'auto': B, y pasa a A en cuanto llega una nota por los canales 3–10. */
+  MI.noteMode = 'auto'; MI.seenA = false;
+  try { MI.noteMode = localStorage.getItem('splive.midiNotes') || 'auto'; } catch (e) { }
+  MI.setNoteMode = function (m) { MI.noteMode = m; MI.seenA = false; try { localStorage.setItem('splive.midiNotes', m); } catch (e) { } };
+  var TA = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3];
+  MI.modeInUse = function () { return MI.noteMode === 'A' || (MI.noteMode === 'auto' && MI.seenA) ? 'A' : 'B'; };
   MI.padFromNote = function (note, channel) {        // canal 0-based
+    if (MI.noteMode === 'auto' && channel >= 2 && channel <= 9) MI.seenA = true;
+    if (MI.modeInUse() === 'A') {
+      if (channel > 9 || note < 36 || note > 51) return null;
+      return M.padLabel(M.BANKS[channel], TA.indexOf(note - 36));
+    }
     if (note < 12 || note > 91) return null;
     var b = Math.floor((note - 12) / 16) + (channel === 1 ? 5 : 0), o = (note - 12) % 16, r = Math.floor(o / 4), c = o % 4;
     if (channel > 1 || b > 9) return null;
@@ -47,8 +61,11 @@
     if (MI.onList) MI.onList();
   };
   var dup = { k: '', t: 0 };
+  MI.log = [];                                         // últimos mensajes recibidos (monitor)
+  function hex(d) { return Array.prototype.map.call(d, function (b) { return ('0' + b.toString(16).toUpperCase()).slice(-2); }).join(' '); }
   MI.handle = function (d) {
     var st = d[0] & 0xF0, ch = d[0] & 0x0F;
+    if (d[0] !== 0xF8 && d[0] !== 0xFE) { MI.log.push(hex(d)); if (MI.log.length > 12) MI.log.shift(); }
     if (d[0] === 0xFA || d[0] === 0xFB) { if (MI.onTransport) MI.onTransport('start'); return; }
     if (d[0] === 0xFC) { if (MI.onTransport) MI.onTransport('stop'); return; }
     if (st !== 0x90 && st !== 0x80) return;

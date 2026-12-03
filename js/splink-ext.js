@@ -18,6 +18,26 @@
   S4.projPath = function (proj1) { return PROJ_DIR + '/PROJECT_' + ('0' + proj1).slice(-2); };
   S4.join = join;
 
+  /* Estado completo (FE 66 00 → 7E, SparkyMK2 01-transport): 1 proyecto, 3 banco, 5 pad elegido,
+     8–11 posición del pad que suena (FFFFFFFF = ninguno; vuelve a empezar con cada golpe), 12 modo (4 = menú). */
+  D.status = function () {
+    var self = this;
+    return this.ctrl([0xFE, 0x66, 0x00], function (p) { return p[0] === 0x7E; }, 3000, 'estado').then(function (p) {
+      self.state = { project: p[1], bank: p[3], pad: p[5], mode: p[12] || 0, menu: p[12] === 4,
+        pos: p.length >= 12 ? rd32(p, 8) : 0xFFFFFFFF, raw: Array.prototype.slice.call(p, 0, 19), at: Date.now() };
+      return self.state;
+    });
+  };
+  /* Con una sesión abierta, cada golpe de pad en la SP hace que mande sola los ajustes del proyecto (7D): aviso inmediato */
+  var _in = D._in;
+  D._in = function (m) {
+    var n = this.events.length;
+    _in.call(this, m);
+    if (this.events.length !== n || this.events.length >= 64) {
+      if (m.ch === 5 && m.p[0] === 0x7D && this.onPush) { try { this.onPush(m); } catch (e) { console.warn(e); } }
+    }
+  };
+
   // ----- directorios -----
   D._listDir = async function (path) {
     var h = await this.fstatus(fpath(0x0C, 0, path), 'abrir carpeta ' + path);
@@ -123,7 +143,7 @@
     return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x02; }, 3000, 'nombre del pad'); });
   };
   /* Ajustes de pad (set parameter 01 id): los mismos que edita la app oficial */
-  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, balance: 0x78 };   // el tono de la SP va en speed (0x76)
+  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78 };   // con Vinyl el tono va en speed (0x76, Time Stretch)
   D.setPadParams = function (pad, prm) {
     var self = this, P = S4.PARAM;
     return this.op(async function () {

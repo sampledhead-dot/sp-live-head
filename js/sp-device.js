@@ -26,14 +26,47 @@
     var d = await s.connect(function (m) { console.log('[SP] ' + m); });
     V.d = d; V.kind = d.kind || '';
     d.onLost = function (why) { SPL.toast('SP-404MK2: ' + why, 'warn'); V.d = null; changed(); };
-    d.onStatus = function (st) { var old = V.st; V.st = st; if (!old || old.project !== st.project) refreshInfo(); else changed(); };
+    d.onStatus = function (st) { var old = V.st; V.st = st; follow(st, false); if (!old || old.project !== st.project) refreshInfo(); else if (!old || old.bank !== st.bank || old.pad !== st.pad) changed(); };
+    d.onPush = function () {                     // golpe de pad en la SP: se pregunta ya cuál
+      if (d.busy) return;
+      d.op(d.status.bind(d)).then(function (st) { V.st = st; follow(st, true); }).catch(function () { });
+    };
+    clearInterval(V.fast);
+    V.fast = setInterval(function () {           // sondeo rápido mientras se sigue a la SP (la app oficial: cada 500 ms)
+      if (!V.follow.on || !V.connected() || d.busy || Date.now() - d.lastSent < 140) return;
+      d.op(d.status.bind(d)).then(function (st) { d.onStatus(st); }).catch(function () { });
+    }, 160);
     V.st = await d.op(d.status.bind(d));
     await refreshInfo();
     SPL.step('SP conectada (' + V.kind + '), proyecto ' + (V.st.project + 1));
     return d;
   };
+  /* ---- Seguir a la SP, como la app de Roland: el pad que tocas (o eliges) en la SP se elige en la app ---- */
+  V.follow = { on: true, sound: false };
+  try { var fs = JSON.parse(localStorage.getItem('splive.follow') || 'null'); if (fs) { V.follow.on = fs.on !== false; V.follow.sound = !!fs.sound; } } catch (e) { }
+  V.saveFollow = function () { try { localStorage.setItem('splive.follow', JSON.stringify(V.follow)); } catch (e) { } };
+  var fl = { id: null, pos: 0xFFFFFFFF, hitAt: 0, raw: '' };
+  V.onFollow = null;                              // lo pone la interfaz: function (id, hit, st)
+  V.statusText = function () { return fl.raw; };
+  function follow(st, pushed) {
+    if (!st || st.bank == null) return;
+    // bytes del estado sin la posición (8–11): si cambian se anota en el informe, para descifrar lo que falta (¿modo patrón?)
+    var raw = (st.raw || []).map(function (b, i) { return i >= 8 && i <= 11 ? '..' : ('0' + b.toString(16)).slice(-2); }).join(' ');
+    if (raw && raw !== fl.raw) SPL.step('SP estado: ' + raw);
+    fl.raw = raw;
+    if (st.menu || st.bank > 9 || st.pad > 15) { fl.pos = st.pos; return; }
+    var id = M.BANKS[st.bank] + ('0' + (st.pad + 1)).slice(-2), now = Date.now();
+    var none = st.pos === 0xFFFFFFFF, prevNone = fl.pos === 0xFFFFFFFF, P = SPL.state.P, pad = P && P.padById[id];
+    var restart = !none && (prevNone || id !== fl.id || (pad && pad.reverse ? st.pos > fl.pos + 4800 : st.pos + 4800 < fl.pos));
+    var hit = pushed || (restart && now - fl.hitAt > 250);
+    var sel = id !== fl.id;
+    fl.id = id; fl.pos = st.pos;
+    if (hit) fl.hitAt = now;
+    if ((hit || sel) && V.follow.on && V.onFollow) V.onFollow(id, hit, st);
+  }
+
   async function refreshInfo() { try { V.info = await V.d.projectInfo(V.st.project); } catch (e) { console.warn('[SP] ajustes', e); } changed(); }
-  V.disconnect = async function () { var d = V.d; V.d = null; changed(); if (d) await d.close().catch(function () { }); };
+  V.disconnect = async function () { clearInterval(V.fast); var d = V.d; V.d = null; changed(); if (d) await d.close().catch(function () { }); };
 
   /* Abre el proyecto N (1–16) de la SP en la app. Si es el proyecto actual de la SP, los ajustes de los pads se leen en vivo. */
   V.openProject = async function (n, onProg) {
@@ -92,7 +125,13 @@
     ratio = ratio || 1;
     var s = Math.round(pad.start * ratio), e = Math.min(frames, Math.round(pad.end * ratio)), lt = Math.round(pad.loopTop * ratio);
     return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.gate ? 1 : 0, loop: pad.loop ? 1 : 0,
-      flags: (!pad.gate && !pad.loop) ? 32 : 0, playMode: pad.reverse ? 1 : 0, balance: 64 + (pad.pan || 0), speed: M.spSpeed(pad), mute: pad.mute || 0 };
+      flags: (!pad.gate && !pad.loop) ? 32 : 0, playMode: pad.reverse ? 1 : 0, balance: 64 + (pad.pan || 0), mute: pad.mute || 0 };
+  };
+  V.toneParams = function (pad) {      // tono según Vinyl (ver M.pitchFromSp)
+    if (pad.vinyl === false) return { pitch: Math.max(-12, Math.min(12, pad.pitch | 0)), fine: Math.max(-100, Math.min(100, pad.fine | 0)) };
+    var sp = M.spSpeed(pad), c = Math.max(M.SPEED_MIN, Math.min(M.SPEED_MAX, sp));
+    if (c !== sp) SPL.toast('Pad ' + pad.id + ': con Vinyl la SP llega de −12 a +7 semitonos; se envía ' + (12 * Math.log2(c / 10000)).toFixed(2), 'warn');
+    return { speed: c };
   };
   /* Envía la muestra y los ajustes de un pad de la app al MISMO pad del proyecto actual de la SP (lo sustituye) */
   V.sendPad = async function (pad, toId, onProg) {
@@ -101,7 +140,7 @@
     if (V.info && V.info.protected && V.info.protected[bank]) throw new Error('El banco ' + M.BANKS[bank] + ' está protegido en la SP.');
     var a = await to48k(pad), smp = S4().smpFromFloat(a.L, a.R);
     await d.importSmp(idx, smp, pad.name || pad.id, {}, onProg);
-    await d.setPadParams(idx, V.padParams(pad, a.ratio, a.frames));
+    await d.setPadParams(idx, Object.assign(V.padParams(pad, a.ratio, a.frames), V.toneParams(pad)));
     SPL.step('Pad ' + pad.id + ' enviado a la SP (' + (toId || pad.id) + ')');
   };
   /* Trae un pad del proyecto actual de la SP al pad de la app */
@@ -117,7 +156,7 @@
     pad.start = w[1] ? fr(w[1]) : 0; pad.end = w[2] ? fr(w[2]) : cv.frames; if (!(pad.end > pad.start)) { pad.start = 0; pad.end = cv.frames; }
     pad.loopTop = w[11] ? fr(w[11]) : pad.start; pad.level = w[3] > 0 && w[3] <= 127 ? w[3] : 127;
     pad.gate = w[4] === 1; pad.loop = w[5] === 0x7FFFFFFF; pad.reverse = w[15] === 1 || w[15] === 3;
-    var tn = M.pitchFromSp(w); pad.pitch = tn.pitch; pad.fine = tn.fine; pad.mute = w[7] <= 10 ? w[7] : 0;
+    var tn = M.pitchFromSp(w); pad.pitch = tn.pitch; pad.fine = tn.fine; pad.vinyl = tn.vinyl; pad.mute = w[7] <= 10 ? w[7] : 0;
     pad.pan = (w[18] >= 13 && w[18] <= 115) ? Math.max(-50, Math.min(50, w[18] - 64)) : 0;
     pad.wav = id + '_' + M.cleanName(pad.name) + '.wav'; pad.buf = null; pad.revBuf = null; pad.bufErr = null;
     M.tracks(P);
@@ -151,6 +190,13 @@
       var tabs = el('div', 'seg');
       [['proj', 'Proyectos'], ['files', 'Archivos']].forEach(function (t) { var b = el('button', tab === t[0] ? 'on' : '', t[1]); b.onclick = function () { tab = t[0]; paint(); }; tabs.appendChild(b); });
       head.appendChild(tabs);
+      var fw = el('div', 'devfollow');
+      [['on', 'Seguir a la SP: el pad que tocas en la SP se elige aquí'], ['sound', 'Que suene también en la app']].forEach(function (o) {
+        var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = !!V.follow[o[0]];
+        c.onchange = function () { V.follow[o[0]] = c.checked; V.saveFollow(); };
+        l.appendChild(c); l.appendChild(document.createTextNode(' ' + o[1])); fw.appendChild(l);
+      });
+      head.appendChild(fw);
       var dc = el('button', 'small', 'Desconectar'); dc.onclick = async function () { await V.disconnect(); paint(); };
       head.appendChild(dc);
     }

@@ -32,7 +32,7 @@
   M.newPad = function (P, id) {
     var bank = id[0], index = Number(id.slice(1)) - 1;
     var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
-      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
       buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -47,15 +47,20 @@
   /* Disparo como en la SP: GATE y LOOP son interruptores independientes.
      ninguno = ONE SHOT (suena entera) · GATE = mientras se pulsa · GATE+LOOP = en bucle mientras se pulsa ·
      solo LOOP = en bucle hasta volver a pulsar el pad (enganche) */
-  /* Tono del pad en la SP: se guarda como VELOCIDAD en el campo 16 de PADCONF (parámetro 0x76) = 10000·2^(semitonos/12);
-     10000 = tono original, 5000 = −12,00, 12599 = +4,00 (comprobado con proyectos del usuario). Los campos 13 y 14 valen 0
-     en todos los proyectos vistos; si alguna vez traen algo se suman (semitonos y centésimas). */
+  /* Tono del pad en la SP (SparkyMK2 + proyectos del usuario):
+     - VINYL encendido (campo 17 = 1, lo normal): el PITCH que enseña la SP sale de la velocidad del campo 16
+       (parámetro 0x76, Time Stretch, 5000–15000) = 10000·2^(semitonos/12): 5000 = −12,00, 12599 = +4,00. Cambia tono y duración, como un vinilo.
+     - VINYL apagado: Pitch Coarse = campo 13 (0x73, −12…12) y Pitch Fine = campo 14 (0x74, −100…100); el campo 16 es entonces
+       el Time Stretch (duración sin tono), que la app no aplica. */
   M.pitchFromSp = function (w) {
-    var sp = w[16] >>> 0, st = (sp > 0 && sp < 1000000 ? 12 * Math.log2(sp / 10000) : 0) + ((w[13] | 0) || 0) + ((w[14] | 0) || 0) / 100;
+    var vinyl = w[17] !== 0, st;
+    if (vinyl) { var sp = w[16] >>> 0; st = sp > 0 && sp < 1000000 ? 12 * Math.log2(sp / 10000) : 0; }
+    else st = ((w[13] | 0) || 0) + ((w[14] | 0) || 0) / 100;
     st = Math.max(-24, Math.min(24, Math.round(st * 100) / 100));
     var p = Math.round(st);
-    return { pitch: p, fine: Math.round((st - p) * 100) };
+    return { pitch: p, fine: Math.round((st - p) * 100), vinyl: vinyl, stretch: vinyl ? 10000 : (w[16] >>> 0) };
   };
+  M.SPEED_MIN = 5000; M.SPEED_MAX = 15000;
   M.spSpeed = function (pad) { return Math.round(10000 * Math.pow(2, ((pad.pitch || 0) + (pad.fine || 0) / 100) / 12)); };
   M.isOneShot = function (p) { return !p.gate && !p.loop; };
   M.isLatch = function (p) { return !!p.loop && !p.gate; };
@@ -229,7 +234,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'vinyl', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
   M.toJSON = function (P) {
     return {
       app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
