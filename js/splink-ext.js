@@ -177,6 +177,12 @@
   D.truncatePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x98].concat(u16(pad)), 0x18, 'recortar'); }); };
   D.normalizePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0xA3].concat(u16(pad)), 0x23, 'normalizar'); }); };
   D.movePad = function (src, dst, exchange) { var self = this; return bracket(this, function () { return self.cmd([0x95].concat(u16(src), u16(dst), u16(exchange ? 1 : 0)), 0x15, 'mover pad'); }); };
+  /* Nombre del proyecto (35 proyecto nombre…; SparkyMK2): la SP solo renombra el proyecto que tiene abierto; hasta 31 caracteres ASCII */
+  D.setProjectName = function (project0, name) {
+    var self = this, nm = String(name || '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 31), b = [0x35, project0 & 0xFF];
+    for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
+    return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x35 && p[1] === (project0 & 0xFF); }, 3000, 'nombre del proyecto'); });
+  };
   D.setPadName = function (pad, name) {
     var self = this, nm = String(name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 23), b = [0x02].concat(u16(pad));
     for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));

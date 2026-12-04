@@ -195,6 +195,51 @@
       await loadProject(P);
     } catch (err) { SPL.fail(err, 'abrir de la biblioteca'); status('No se pudo abrir.'); }
   }
+  /* ---------- nombre del proyecto ----------
+     Un proyecto guardado en la app («Mis proyectos») se renombra sin abrirlo; si es el que está abierto, también cambia aquí. */
+  function cleanProjName(s) { return String(s || '').replace(/[\u0000-\u001f\/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64); }
+  async function renameLibRecord(id, name) {
+    var rec = await SPL.lib.get(id); if (!rec) throw new Error('Ese proyecto ya no está en la app.');
+    rec.name = name; await SPL.lib.put(rec);
+    if (S.P && S.P.libId === id) { S.P.libName = name; S.P.name = name; refreshTitle(); }
+    SPL.step('Proyecto de la app renombrado: ' + name);
+  }
+  U.renameLibRecord = renameLibRecord;
+  /* El proyecto abierto: su nombre en la app, en «Mis proyectos» si está guardado y, si está abierto desde la SP por USB, en la SP */
+  function renameProjectDialog() {
+    var P = S.P; if (!P) return;
+    var w = el('div'), inp = el('input', 'rn-name'); inp.type = 'text'; inp.maxLength = 64; inp.value = P.libName || P.name || '';
+    w.appendChild(row('Nombre', inp));
+    if (P.libId) w.appendChild(el('p', 'note', 'Está guardado en «Mis proyectos»: allí también cambia el nombre.'));
+    var dev = SPL.dev, spN = P.fromDevice && dev.connected() ? P.fromDevice.project : 0, sp = null;
+    if (spN) {
+      sp = el('input', 'rn-sp'); sp.type = 'checkbox'; sp.checked = true;
+      var l = el('label', 'chk'); l.appendChild(sp); l.appendChild(document.createTextNode(' También en la SP-404MK2 (proyecto ' + spN + (dev.st && dev.st.project !== spN - 1 ? '; la SP cambiará a ese proyecto' : '') + '). En la SP: hasta 31 letras sin acentos.'));
+      w.appendChild(l);
+    }
+    modal('Nombre del proyecto', w, [{ label: 'Cancelar' }, { label: 'Cambiar', cls: 'primary', id: 'rn-ok', onClick: function () {
+      var nm = cleanProjName(inp.value), toSp = !!(sp && sp.checked); if (!nm) { SPL.toast('Escribe un nombre', 'warn'); return false; }
+      doRename(nm, toSp);
+    } }]);
+    async function doRename(nm, toSp) {
+      P.name = nm;
+      try {
+        if (P.libId) await renameLibRecord(P.libId, nm); else { SPL.modified = true; }
+        refreshTitle(); status('Proyecto: «' + nm + '»');
+        if (toSp) { var got = await dev.renameProject(spN, nm); SPL.toast('Nombre cambiado (en la SP: «' + got + '»)', 'ok'); }
+        else SPL.toast('Nombre cambiado: «' + nm + '»', 'ok');
+      } catch (e) { SPL.toast('No se pudo cambiar el nombre: ' + (e.message || e), 'warn'); SPL.step('Renombrar: ' + (e.message || e)); }
+      U.lastRename = nm;
+    }
+    setTimeout(function () { inp.focus(); inp.select(); }, 50);
+  }
+  U.renameProjectDialog = renameProjectDialog;
+  U.libraryDialog = function () { return libraryDialog(); };
+  U.onSpRenamed = function (n, nm) {               // renombrado desde la ventana de la SP: si es el proyecto abierto, también aquí
+    var P = S.P; if (!P || !P.fromDevice || P.fromDevice.project !== n || P.libId) return;
+    P.name = nm; refreshTitle();
+  };
+
   async function libraryDialog() {
     var wrap = el('div'), P = S.P, m;
     if (P) {
@@ -217,6 +262,13 @@
           : fmtDate(rec.savedAt) + ' · ' + rec.patterns + ' patrón(es) · ' + fmtSize(rec.size) + (rec.origin ? ' · ' + rec.origin : '')));
         it.appendChild(meta);
         var op = el('button', null, 'Abrir'); op.onclick = function () { m.close(); openFromLib(rec.id); };
+        var rn = el('button', 'lib-rn', '✎ Nombre'); rn.title = 'Cambiar el nombre (sin abrirlo)';
+        rn.onclick = async function () {
+          var nn = cleanProjName(await U.ask('Nuevo nombre del proyecto', rec.name));
+          if (!nn || nn === rec.name) return;
+          try { await renameLibRecord(rec.id, nn); SPL.toast('Renombrado: «' + nn + '»', 'ok'); if (S.P && S.P.libId === rec.id) nameIn.value = nn; } catch (e) { SPL.toast(e.message || String(e), 'warn'); }
+          fill();
+        };
         var del = el('button', 'danger', 'Borrar'), armed = false;
         del.onclick = async function () {
           if (!armed) { armed = true; del.textContent = '¿Seguro?'; setTimeout(function () { armed = false; del.textContent = 'Borrar'; }, 3000); return; }
@@ -224,7 +276,7 @@
           if (S.P && S.P.libId === rec.id) S.P.libId = null;
           fill();
         };
-        it.appendChild(op); it.appendChild(del); list.appendChild(it);
+        it.appendChild(op); it.appendChild(rn); it.appendChild(del); list.appendChild(it);
       });
     }
     m = modal('Mis proyectos', wrap, [{ label: 'Cerrar' }]);
@@ -308,6 +360,7 @@
   function refreshTitle() {
     var P = S.P;
     $('proj-name').textContent = P ? (P.name + (SPL.modified ? ' •' : '')) : '';
+    $('proj-name').title = P ? 'Tocar para cambiar el nombre' : '';
     document.title = (SPL.modified ? '• ' : '') + 'SP Live Head';
     $('btn-undo').disabled = !SPL.edit.canUndo();
     $('btn-redo').disabled = !SPL.edit.canRedo();
@@ -1130,7 +1183,8 @@
       me: ME, name: 'SP Live Head', version: SPL.version, button: '#btn-menu',
       proyecto: [it('Proyecto nuevo', '✚', newProject), it('Abrir proyecto (.zip / .splive)…', '📂', function () { $('btn-open').click(); }, 'De la SP-404MK2, de la app o de Ableton'),
         it('Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
-        it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has), it('Descargar archivo del proyecto (.splive)', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
+        it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has),
+        it('Cambiar el nombre del proyecto…', '✎', renameProjectDialog, 'En la app, en «Mis proyectos» y en la SP', has), it('Descargar archivo del proyecto (.splive)', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
       importar: [it('SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, 'Proyectos, archivos y pads de la máquina'),
         it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Uno o varios (van a los pads siguientes)', has),
         it('Cargar una carpeta de audios', '🗂', function () { if (S.P) pickFolder(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Desde el pad elegido', function () { return !!S.P && canFolder(); }),
@@ -1221,6 +1275,7 @@
     $('btn-undo').onclick = function () { undoRedo(false); };
     $('btn-redo').onclick = function () { undoRedo(true); };
     // Tempo como en la SP: es del banco (o del proyecto con TEMPO SEL = PROJECT); lo siguen todos sus patrones
+    $('proj-name').onclick = function () { if (S.P) renameProjectDialog(); };
     $('bpm').onchange = function () {
       var P = S.P, pat = S.pat; if (!P || !pat) return;
       var shown = $('bpm').getAttribute('data-bank'), b = shown != null && shown !== '' ? Number(shown) : M.bankOf(pat.id);   // el banco que enseñaba el campo

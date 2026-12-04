@@ -203,6 +203,22 @@
   // ---------- editar en la SP (como la app de Roland): con el proyecto ACTUAL de la SP abierto en la app ----------
   V.follow.edit = V.follow.edit !== false;
   V.follow.project = V.follow.project !== false;
+  /* Cambiar el nombre de un proyecto de la SP (n = 1…16). La SP solo renombra el proyecto que tiene abierto: si es otro, primero
+     se cambia la SP a ese proyecto (quien llama lo avisa). Un hueco vacío no guarda nombre: se rechaza. */
+  V.renameProject = async function (n, name) {
+    var d = V.d; if (!V.connected()) throw new Error('La SP no está conectada.');
+    var nm = asciiName(name, 31).trim(); if (!nm) throw new Error('Escribe un nombre (letras sin acentos, números, espacios; hasta 31).');
+    if (V.slots && V.slots[n - 1]) throw new Error('El proyecto ' + n + ' está vacío: la SP solo guarda el nombre de un proyecto con algo dentro.');
+    if (!V.st || V.st.project !== n - 1) await V.selectProject(n);
+    await d.setProjectName(n - 1, nm);
+    try { V.info = await d.projectInfo(n - 1); } catch (e) { }
+    if (V.info && V.info.names) V.info.names[n - 1] = nm;
+    var P = SPL.state && SPL.state.P;
+    if (P && P.fromDevice && P.fromDevice.project === n) { if (P.spInfo) P.spInfo.name = nm; }
+    SPL.step('Nombre del proyecto ' + n + ' en la SP: ' + nm);
+    return nm;
+  };
+  V.asciiName = asciiName;
   V.liveTarget = function (P) {
     return !!(P && P.fromDevice && V.connected() && V.st && !V.restoring && V.follow.edit && V.st.project === P.fromDevice.project - 1);
   };
@@ -615,9 +631,18 @@
           catch (e) { busy(null, ''); msg.textContent = e.message || String(e); }
           bk.disabled = false;
         };
+        var rnb = el('button', 'rn', '✎ Nombre'); rnb.title = 'Cambiar el nombre de este proyecto en la SP';
+        rnb.onclick = async function () {
+          var old = names[i] || ('PROJECT_' + (i + 1));
+          var nn = await ui.ask(i === cur ? 'Nuevo nombre del proyecto ' + (i + 1) + ' (hasta 31 letras sin acentos)' : 'La SP solo cambia el nombre del proyecto que tiene abierto: se cambiará la SP al proyecto ' + (i + 1) + '. Nuevo nombre (hasta 31 letras sin acentos)', old);
+          if (!nn || nn.trim() === old) return;
+          rnb.disabled = true; busy(0, 'Cambiando el nombre…');
+          try { var got = await V.renameProject(i + 1, nn); busy(null, ''); SPL.toast('Proyecto ' + (i + 1) + ' de la SP: «' + got + '»', 'ok'); if (ui.onSpRenamed) ui.onSpRenamed(i + 1, got); paint(); }
+          catch (e) { busy(null, ''); msg.textContent = e.message || String(e); rnb.disabled = false; }
+        };
         var se = el('button', null, '⬆ Enviar aquí'); se.title = 'Enviar a este hueco de la SP un proyecto de la app (o una copia)';
         se.onclick = function () { sendHere(i + 1, names[i] || ('PROJECT_' + (i + 1))); };
-        it.appendChild(op); it.appendChild(bk); it.appendChild(se); list.appendChild(it);
+        it.appendChild(op); it.appendChild(bk); it.appendChild(rnb); it.appendChild(se); list.appendChild(it);
       })(i);
       body.appendChild(list);
       // huecos vacíos (sin PADCONF.BIN)
@@ -629,6 +654,7 @@
           var sm = it.querySelector('.meta small'); if (sm) sm.textContent = 'Vacío: puedes enviarle un proyecto de la app';
           var ob = it.querySelector('button.primary'); if (ob) ob.disabled = true;
           var cb = it.querySelectorAll('button')[1]; if (cb) cb.disabled = true;
+          var rb = it.querySelector('button.rn'); if (rb) { rb.disabled = true; rb.title = 'Vacío: la SP no guarda nombre sin nada dentro'; }
         });
       }).catch(function () { });
       body.appendChild(el('p', 'note', 'La copia (zip) guarda la carpeta del proyecto tal cual (PADCONF.BIN, PTN, SMPL, PICTURE): se puede abrir en la app y sirve de respaldo.'));

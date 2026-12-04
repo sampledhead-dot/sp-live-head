@@ -94,6 +94,12 @@
         if (tg === 0xFFFF && p[1] >= 0x21 && p[1] <= 0x2A) { var bk2 = p[1] - 0x21; this.settings[12 + bk2] = ((v & 0xFFFF) << 1) | (this.settings[12 + bk2] & 1); }
         return this.out(5, p);
       }
+      if (c === 0x35) {                            // nombre: siempre el del proyecto actual (como la SP real)
+        var nm35 = String.fromCharCode.apply(null, Array.prototype.slice.call(p, 2)); this.names[this.project] = nm35;
+        var pc35 = this.fs['/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_' + String(this.project + 1).padStart(2, '0') + '/PADCONF.BIN'];
+        if (pc35) for (var q35 = 0; q35 < 32; q35++) pc35[0x80 + q35] = q35 < nm35.length ? nm35.charCodeAt(q35) : 0x20;
+        this.log.push('NOMBRE ' + (this.project + 1) + ' ' + nm35); return this.out(5, p);
+      }
       if (c === 0x02) { var pp2 = p[1] | p[2] << 8; this.pads[pp2].fill(0, 175, 199); for (var q = 3; q < p.length && q < 26; q++) this.pads[pp2][175 + q - 3] = p[q]; return this.out(5, p); }
       if (c === 0x91) { var dp = p[1] | p[2] << 8; if (p[3] === 0) { this.pads[dp].fill(0, 3, 199); delete this.fs['/SP404REMOTE///' + root.TP.sp404.smpPath(this.project + 1, dp)]; } this.out(5, [0x11, 0], true); return; }
       if (c === 0x98) return this.out(5, [0x18, 0], true);

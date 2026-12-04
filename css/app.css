@@ -269,3 +269,6 @@ pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radiu
 /* tempo por banco (26.12.16) */
 .pat-tempo { font-size: 12px; margin: 2px 0 6px; }
 #bpm-scope { font-size: 11px; opacity: .75; }
+/* nombre del proyecto (26.12.18): tocar para cambiarlo */
+#proj-name { cursor: pointer; text-decoration: underline dotted rgba(128,128,128,.5); text-underline-offset: 3px; }
+.projitem .lib-rn, .projitem .rn { white-space: nowrap; }
