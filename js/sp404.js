@@ -16,7 +16,13 @@
   var SPL = window.SPL, M = SPL.model;
   var Q = SPL.sp = {};
   var NAMES = 'ABCDEFGHIJ';
-  Q.CERO = 5;                      // en la utilidad Chromatic el tono original está en el pad 5 (b3 = 137)
+  /* Tecla de las notas tocadas en CHROMATIC (b3) = 133 + posición del pad en la escala (0 = pad 13, abajo a la izquierda … 15 = pad 4).
+     El tono original es el «pad del 0» (ajuste de la SP, que no va en el proyecto): con el 0 en el pad 5 (lo del usuario) b3 = 141 + semitonos
+     (−8…+7 = 133…148, el rango de «demo sh»; las notas de TR-REC llevan 141). Con el 0 en el pad 9, b3 = 137 + semitonos («demo sh 2»).
+     Corregido el 04-12-2026: antes se usaba el orden de los pads de arriba abajo (b3 − 137 con el 0 en el pad 5: la SP tocaba lo enviado
+     por la app 4 semitonos más bajo y la escala de la app no era la de la SP). La app usa su ajuste «0 en el pad N» (CHROMATIC). */
+  Q.chromZeroPad = function () { try { var z = Number(localStorage.getItem('splive.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } };
+  Q.b3Zero = function () { return 133 + M.chromPos(Q.chromZeroPad() - 1); };
 
   function padname(i) { return NAMES[Math.floor(i / 16)] + String(i % 16 + 1).padStart(2, '0'); }
   function ascii(u8, a, b) { var s = ''; for (var i = a; i < b && u8[i] !== 0; i++) s += u8[i] < 128 ? String.fromCharCode(u8[i]) : '�'; return s.trim(); }
@@ -187,11 +193,12 @@
     Object.keys(chromVals).forEach(function (pi) { if (Object.keys(chromVals[pi]).length > 1) P.padById[padname(Number(pi))].chromatic = true; });
     raw.forEach(function (r) {
       var pat = { id: r.id, bpm: r.bpm, tsNum: r.pt.tsNum, tsDen: 4, beats: r.pt.ticks / 480, clips: {} };
+      var b3z = Q.b3Zero();
       r.pt.notes.forEach(function (e) {
         var pad = P.padById[padname(e.pad)];
         if (!pad) { return; }
         var t = (e.t % r.pt.ticks) / 480, d = Math.max(e.dur, 1) / 480, v = Math.max(1, Math.min(127, e.vel)), n;
-        if (pad.chromatic) (pat.clips[pad.id] = pat.clips[pad.id] || []).push(n = { t: t, d: d, v: v, k: 60 + (e.b3 ? e.b3 - (133 + Q.CERO - 1) : 0) });
+        if (pad.chromatic) (pat.clips[pad.id] = pat.clips[pad.id] || []).push(n = { t: t, d: d, v: v, k: 60 + (e.b3 ? e.b3 - b3z : 0) });
         else { (pat.clips[pad.bank] = pat.clips[pad.bank] || []).push(n = { t: t, d: d, v: v, k: M.padNote(pad.index) }); if (e.b3) n.b3 = e.b3; }
         if (e.b2 & 0xF0) n.x = e.b2 & 0xF0;          // bits de la SP sin descifrar: se conservan al volver a escribir
       });
@@ -239,7 +246,7 @@
       var T = M.trackByIdx(P, key);
       (pat.clips[key] || []).forEach(function (n) {
         var pad, b3 = 0;
-        if (P.padById[key]) { pad = P.padById[key]; b3 = Math.max(1, Math.min(255, 137 + (n.k - 60))); }      // pista cromática
+        if (P.padById[key]) { pad = P.padById[key]; b3 = Math.max(1, Math.min(255, Q.b3Zero() + (n.k - 60))); }      // pista cromática
         else { var i = M.padIndexFromNote(n.k); pad = i >= 0 ? P.padById[M.padLabel(key, i)] : null; b3 = n.b3 || 0; }
         if (!pad || (T && T.kind === 'chrom' && !P.padById[key])) { skipped++; return; }
         var idx = Q.patIndex(pad.id), t = Math.round(n.t * 480) % ticks;

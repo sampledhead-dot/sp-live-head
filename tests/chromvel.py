@@ -16,7 +16,14 @@ with sync_playwright() as p:
     print("== CHROMATIC ==")
     pg.click("#pad-mode button:has-text('CHROMATIC')")
     labels = pg.eval_on_selector_all("#pad-grid .pad .kbig", "e => e.map(x => x.textContent)")
-    check(labels[:6] == ["-4", "-3", "-2", "-1", "0", "+1"] and labels[15] == "+11", "pads: −4 … 0 (pad 5) … +11: %s" % labels)
+    # pantalla CHROMATIC MODE de la SP del usuario (foto 04-12-2026), con el 0 en el pad 5: la escala sube desde abajo a la izquierda
+    SP = ["+4", "+5", "+6", "+7", "0", "+1", "+2", "+3", "-4", "-3", "-2", "-1", "-8", "-7", "-6", "-5"]
+    check(labels == SP, "pads como en la SP (fila de arriba +4…+7, pad 5 = 0, pad 13 = −8): %s" % labels)
+    pg.select_option(".chrom-zero", "9")
+    l9 = pg.eval_on_selector_all("#pad-grid .pad .kbig", "e => e.map(x => x.textContent)")
+    check(l9[8] == "0" and l9[12] == "-4" and l9[3] == "+11", "0 en el pad 9: pad 13 = −4, pad 4 = +11: %s" % l9)
+    pg.select_option(".chrom-zero", "5")
+    check(pg.evaluate("localStorage.getItem('splive.chromZero')") == "5", "el pad del 0 se recuerda")
     check(pg.evaluate("SPL.state.P.padById['B01'].chromatic") and pg.evaluate("SPL.state.P.tracks.map(t => t.name)") == ["Banco B", "B01 snd1 (cromático)"],
           "B01 pasa a cromático con su pista; B02 y B03 siguen en «Banco B»: %s" % pg.evaluate("SPL.state.P.tracks.map(t => t.name)"))
     pg.click("#pad-mode button:text-is('Oct +')"); pg.click("#pad-mode button:text-is('−')")
@@ -30,7 +37,7 @@ with sync_playwright() as p:
         pg.evaluate("window.dispatchEvent(new PointerEvent('pointerup'))"); pg.wait_for_timeout(150)
     pg.click("#btn-play"); pg.evaluate("SPL.state.rec = false")
     ks = pg.evaluate("(SPL.state.pat.clips['B01'] || []).map(n => n.k)")
-    check(ks == [60, 63, 71], "grabado en la pista cromática de B01: teclas %s (0, +3, +11)" % ks)
+    check(ks == [60, 63, 55], "grabado en la pista cromática de B01: teclas %s (pad 5 = 0, pad 8 = +3, pad 16 = −5)" % ks)
     print("== 16 VELOCITY ==")
     pg.click("#pad-mode button:has-text('PADS')"); pg.evaluate("SPL.ui.selectPad('B02')")
     pg.click("#pad-mode button:has-text('16 VELOCITY')")
@@ -52,8 +59,16 @@ with sync_playwright() as p:
     check(i > 0 and j > 0 and len(re.findall(r'<ReceivingNote Value="\d+"', x[i:j])) == 2, "Live: «Banco B» (Drum Rack con B02 y B03) + pista cromática de B01")
     ptn = pg.evaluate("Array.from(SPL.sp.patternToPtn(SPL.state.P, SPL.state.pat).bytes)")
     ev = [(ptn[k + 1], ptn[k + 3], ptn[k + 4]) for k in range(0, len(ptn) - 16, 8) if 0x2F <= ptn[k + 1] <= 0x7E]
-    check(sorted(e[1] for e in ev if e[0] == 0x2F + 16) == [137, 140, 148] and sorted(e[2] for e in ev if e[0] == 0x2F + 17) == [15, 90],
-          "para la SP: B01 con teclas b3 137/140/148 y B02 con velocidades 90/15")
+    check(sorted(e[1] for e in ev if e[0] == 0x2F + 16) == [136, 141, 144] and sorted(e[2] for e in ev if e[0] == 0x2F + 17) == [15, 90],
+          "para la SP: B01 con teclas b3 136/141/144 (tono original = 141) y B02 con velocidades 90/15")
+    r9 = pg.evaluate("() => { localStorage.setItem('splive.chromZero', '9'); const b = Array.from(SPL.sp.patternToPtn(SPL.state.P, SPL.state.pat).bytes); localStorage.setItem('splive.chromZero', '5');" +
+                     " const o = []; for (let k = 0; k < b.length - 16; k += 8) if (b[k + 1] === 0x2F + 16) o.push(b[k + 3]); return o.sort((x, y) => x - y); }")
+    check(r9 == [132, 137, 140], "con el 0 en el pad 9 el tono original es b3 = 137 (como «demo sh 2»): %s" % r9)
+    w = pg.evaluate("""async () => { const z = new JSZip(); const mk = v => JSON.stringify({ app: 'SP Live Head', format: 2, version: v, name: 'x', origin: 'SP-404MK2',
+      pads: [{ id: 'B01', chromatic: true }], patterns: [{ id: 'A01', bpm: 90, tsNum: 4, tsDen: 4, beats: 4, clips: { B01: [{ t: 0, d: 1, v: 100, k: 64 }] } }] });
+      z.file('project.json', mk('26.12.19')); const a = await SPL.model.fromZip(z); const z2 = new JSZip(); z2.file('project.json', mk('26.12.20')); const b = await SPL.model.fromZip(z2);
+      return [a.warnings.join(' '), b.warnings.join(' ')]; }""")
+    check("4 semitonos" in w[0] and "4 semitonos" not in w[1], "un proyecto leído de la SP con la 26.12.19 avisa de las teclas antiguas; con la 26.12.20 no")
     check(not errs, "sin errores %s" % errs[:2])
     br.close()
 print("RESULTADO:", "TODO OK" if not fails else "%d FALLAS" % len(fails))

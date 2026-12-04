@@ -91,6 +91,10 @@
      botón (A/F, B/G…) tienen cada uno el suyo. TEMPO SEL = «PROJECT»: todos los patrones van al tempo del proyecto.
      P.tempo = { banks: [10 BPM], project: BPM, sel: 'bank' | 'project' }. pat.bpm es siempre el tempo efectivo de su banco. */
   M.TEMPO_MIN = 40; M.TEMPO_MAX = 200;
+  /* CHROMATIC de la SP: semitonos del pad i (0–15, pad 1 = arriba a la izquierda) con el 0 en el pad «zero» (1–16, 5 por defecto).
+     La escala sube desde abajo a la izquierda: pad 13 = 0.º, 14, 15, 16, 9, 10 … 4 = 15.º (pantalla de la SP, foto del usuario). */
+  M.chromPos = function (i) { return (3 - Math.floor(i / 4)) * 4 + (i % 4); };
+  M.chromKey = function (i, zero) { return M.chromPos(i) - M.chromPos(((zero || 5) - 1) | 0); };
   M.bankOf = function (id) { return BANKS.indexOf(String(id)[0]); };
   M.tempoOf = function (P, bank) {
     var T = M.ensureTempo(P), b = typeof bank === 'number' ? bank : M.bankOf(bank);
@@ -409,6 +413,13 @@
     }
     (j.patterns || []).forEach(function (q) { P.patterns.push({ id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }); });
     P.groupOpts = j.groupOpts || {};
+    // Hasta la 26.12.19 las teclas de CHROMATIC leídas de la SP salían 4 semitonos altas (b3 − 137 en vez de b3 − 141)
+    (function () {
+      var v = String(j.version || '0').split('.').map(Number), old = (v[0] || 0) * 1e4 + (v[1] || 0) * 100 + (v[2] || 0) < 261220;
+      var ch = (j.pads || []).filter(function (q) { return q.chromatic; }).map(function (q) { return q.id; });
+      if (old && j.origin === 'SP-404MK2' && ch.length && (j.patterns || []).some(function (q) { return ch.some(function (id) { return q.clips && q.clips[id] && q.clips[id].length; }); }))
+        P.warnings.push('Proyecto leído de la SP con una versión anterior a la 26.12.20: las notas de ' + ch.join(', ') + ' (CHROMATIC) pueden estar 4 semitonos más altas de lo que suena en la SP. Para tenerlas bien, vuelve a abrirlo desde la SP o desde su zip.');
+    })();
     if (j.tempo && j.tempo.banks) P.tempo = { banks: j.tempo.banks.slice(0, 10), project: j.tempo.project || 90, sel: j.tempo.sel === 'project' ? 'project' : 'bank' };
     M.ensureTempo(P);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });

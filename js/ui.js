@@ -911,11 +911,14 @@
   // ---------- MIDI desde la SP ----------
   var recHeld = {};
   /* ---- modos de tocar como en la SP: PADS, CHROMATIC (un pad en escala, el tono original en el pad 5) y 16 VELOCITY ----
-     CHROMATIC: pad n → n − 5 semitonos (+ desplazamiento); se graba en la pista cromática del pad (en la SP, b3 = 137 + semitonos).
+     CHROMATIC como la pantalla de la SP (foto del usuario, 04-12-2026): la escala sube desde abajo a la izquierda, fila a fila
+     (pads 13–16, 9–12, 5–8, 1–4) y el tono original está en el «pad del 0» (5 por defecto): pad 13 = −8 … pad 5 = 0 … pad 4 = +7.
+     Se graba en la pista cromática del pad (en la SP, b3 = 141 + semitonos; ver SPL.sp.B3_ZERO).
      16 VELOCITY: pad 1 = 127 … pad 16 = 1 (los valores de la SP; el orden, por cómo se tocaron en «demo sh», sin confirmar con la SP). */
   var VEL16 = [127, 110, 100, 90, 80, 70, 60, 50, 40, 30, 25, 20, 15, 10, 5, 1];
   S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
-  function keySemis(i) { return i + 1 - 5 + (S.chromShift || 0); }
+  function keySemis(i) { return M.chromKey(i, S.chromZero) + (S.chromShift || 0); }
+  S.chromZero = (function () { try { var z = Number(localStorage.getItem('splive.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } })();
   function noteName(st) { var N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], n = 60 + st; return N[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2); }
   function renderPadMode() {
     var box = $('pad-mode'); if (!box) return; box.innerHTML = '';
@@ -934,6 +937,11 @@
         info.appendChild(mk('Oct −', -12, 'Una octava abajo')); info.appendChild(mk('−', -1, 'Un semitono abajo'));
         info.appendChild(el('b', null, (S.chromShift > 0 ? '+' : '') + (S.chromShift || 0)));
         info.appendChild(mk('+', 1, 'Un semitono arriba')); info.appendChild(mk('Oct +', 12, 'Una octava arriba'));
+        var zs = el('select', 'chrom-zero'); zs.title = 'El pad que da el tono original (0), como el ajuste de la SP en CHROMATIC MODE';
+        for (var z = 1; z <= 16; z++) { var o = el('option', null, '0 en el pad ' + z); o.value = z; zs.appendChild(o); }
+        zs.value = String(S.chromZero);
+        zs.onchange = function () { S.chromZero = Number(zs.value); try { localStorage.setItem('splive.chromZero', String(S.chromZero)); } catch (e) { } renderPadGrid(); };
+        info.appendChild(zs);
       }
       box.appendChild(info);
     }
