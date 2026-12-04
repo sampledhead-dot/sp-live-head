@@ -1,7 +1,8 @@
 /* TonoPad · sp404link.js — conexión por cable con la Roland SP-404MKII (v15.00).
    Protocolo tomado de la especificación libre de SparkyMK2 (github.com/TuscanPL/SparkyMK2, docs/re, GPL-3.0):
    puerto serie USB CDC-ACM 0582:02E7 a 921600 baudios; canal 5 = control y parámetros, canal 6 = ficheros.
-   Transportes: APK de SampledHead (window.SHUsb), Web Serial (Chrome/Edge de escritorio) y WebUSB (Chrome Android).
+   Transportes: APK de SampledHead (window.SHUsb), puerto nativo del programa de Mac (shDesktop.spSerial, 26.12.24),
+   Web Serial (Chrome/Edge de escritorio) y WebUSB (Chrome Android).
    Uso: var d = await TP.sp404.connect(log); await d.status(); await d.importSmp(pad, smp, nombre); await d.close(); */
 (function (root) {
   'use strict';
@@ -182,6 +183,17 @@
     t.close = async function () { alive = false; try { if (reader) await reader.cancel(); } catch (e) { } try { if (reader) reader.releaseLock(); } catch (e) { } try { writer.releaseLock(); } catch (e) { } try { await port.close(); } catch (e) { } };
     return t;
   }
+  /* Programa de escritorio de Mac (26.12.24): el puerto serie lo lee el proceso principal sin parar (como la app de Roland:
+     hilo propio que vacía /dev/cu.usbmodem…). Con Web Serial el iMac del usuario perdía mensajes enteros de 20 KB. */
+  async function viaNative() {
+    var N = root.shDesktop.spSerial, ports = await N.list(), cand = ports.filter(function (p) { return p.sp; })[0] || (ports.length === 1 ? ports[0] : null);
+    if (!cand) { var e0 = new Error(ports.length ? 'Hay varios puertos USB y ninguno es claramente la SP' : 'No port selected'); e0.name = 'NotFoundError'; throw e0; }
+    var t = { kind: 'Puerto serie nativo', path: cand.path, onData: null, onClose: null }, h = null;
+    h = await N.open(cand.path, function (u8) { if (t.onData) t.onData(u8 instanceof Uint8Array ? u8 : new Uint8Array(u8)); }, function (why) { if (t.onClose) t.onClose(why); });
+    t.write = function (u8) { return N.write(h.id, u8); };
+    t.close = function () { return N.close(h.id); };
+    return t;
+  }
   async function viaWebUsb() {
     var devs = await navigator.usb.getDevices(), d = devs.filter(function (x) { return x.vendorId === VID && x.productId === PID; })[0];
     if (!d) d = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
@@ -204,6 +216,7 @@
   }
   function available() {
     if (root.SHUsb && root.SHUsb.open) return 'apk';
+    if (root.shDesktop && root.shDesktop.spSerial && root.shDesktop.spSerial.open) return 'native';
     if (root.navigator && navigator.serial) return 'serial';
     if (root.navigator && navigator.usb) return 'webusb';
     return '';
@@ -218,7 +231,7 @@
     this.glitches = 0; this.glitchAt = 0; this.lastRx = 0; this.readFails = 0;
     // Web Serial (Mac/Windows): la SP manda 128 KB seguidos al leer a lo grande y el Mac pierde paquetes enteros (informes del 04-12).
     // Allí se lee en trozos de un solo mensaje (y más pequeños si aun así se pierden); en el móvil (USB directo) a lo grande.
-    this.readStep = t.kind === 'Web Serial' ? CHUNK : BULK_READ;
+    this.readStep = t.kind === 'Web Serial' ? CHUNK : BULK_READ;     // el nativo lee como la app de Roland: a lo grande
     t.onGlitch = function (why) {               // aviso de la línea (Break…): la conexión sigue; lo que llegaba a medias se descarta
       self.glitches++; self.glitchAt = Date.now(); self.dec = new Decoder(); self.log('USB: ' + why + ' (la conexión sigue)');
       if (self.onGlitch) self.onGlitch(why);
@@ -349,16 +362,19 @@
     var self = this;
     return this.op(async function () {
       var st = await self.stat(path); if (!st) throw new Error('No existe ' + path);
-      var h = await self.fopen(path, 0), out = new Uint8Array(st.size), off = 0, serial = self.t.kind === 'Web Serial';
+      var h = await self.fopen(path, 0), out = new Uint8Array(st.size), off = 0, desk = self.t.kind === 'Web Serial' || self.t.kind === 'Puerto serie nativo';
       try {
         while (off < st.size) {
           var part = null, err = null;
           for (var k = 0; k < 6 && !part; k++) {
             var n = Math.min(self.readStep, st.size - off);
             try {
-              if (k > 0) await self.fseek(h, off);
+              if (k > 0) {      // la SP cierra sola un archivo a los ~2,2 s sin mensajes: se vuelve a abrir y se va a la posición
+                await self.fclose(h, 800).catch(function () { });
+                h = await self.fopen(path, 0); if (off) await self.fseek(h, off);
+              }
               var sk = self.dec.skipped;
-              part = await self.fread(h, n, serial ? 2500 : 5000);
+              part = await self.fread(h, n, desk ? 1000 : 5000);
               if (self.dec.skipped !== sk) { part = null; throw new Error('Datos desordenados por USB'); }
             } catch (e) {
               if (self.closed || e.cancelled) throw e;
@@ -429,6 +445,10 @@
   async function connect(log, which) {
     var k = typeof which === 'object' && which ? 'given' : which || available(), t = typeof which === 'object' ? which : null;
     if (!k) throw new Error('Este navegador no puede usar el puerto USB. En el móvil usa el APK de SampledHead (o TonoPad); en el ordenador, Chrome o Edge.');
+    if (!t && k === 'native') {
+      try { t = await viaNative(); if (log) log('USB: puerto serie nativo ' + t.path); }
+      catch (e) { if (log) log('USB: puerto nativo no disponible (' + (e.message || e) + '); se usa Web Serial'); k = root.navigator && navigator.serial ? 'serial' : ''; if (!k) throw e; }
+    }
     try { if (!t) t = k === 'apk' ? await viaAndroid() : k === 'serial' ? await viaSerial() : await viaWebUsb(); }
     catch (e) {
       var m = String(e && e.message || e);

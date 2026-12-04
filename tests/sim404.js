@@ -134,6 +134,13 @@
       function data(h, d, last) { var o = new Uint8Array(15 + d.length); o.set([0xF0, 0x41, 0x7A, 0x02]); o.set(T.sept(h), 4); o.set(T.sept(d.length, last ? 0x40 : 0), 9); o.set(d, 14); o[o.length - 1] = 0xF7; self.out(6, o); }
       this.log.push('f ' + op.toString(16) + ([0, 0x0A, 0x12, 0x0C, 0x09, 0x0B].indexOf(op) >= 0 ? ' ' + path() : ''));
       if (op === 0x00) { var pa = path(); if (first.i === 0 && !this.fs[pa]) return st(-1, 2); if (first.i === 0x602) this.addFile(pa, new Uint8Array(0)); var h = this.nextH++; this.handles[h] = { path: pa, pos: 0, batch: 0 }; return st(h, 2); }
+      // la SP cierra sola un archivo tras ~2,2 s sin mensajes (SparkyMK2); handleIdle = ms para simularlo
+      if (this.handleIdle && (op === 0x03 || op === 0x04 || op === 0x06 || op === 0x07)) {
+        var hx = this.handles[first.i]; if (hx && Date.now() - (hx.used || 0) > this.handleIdle && hx.used) { delete this.handles[first.i]; this.idleClosed = (this.idleClosed || 0) + 1; }
+        if (!this.handles[first.i]) return op === 0x04 ? st(-1, 9) : st(-1, 9);
+        this.handles[first.i].used = Date.now();
+      }
+      if (op === 0x00 && this.handleIdle) { var pa0 = path(); if (!(first.i === 0 && !this.fs[pa0])) { var h0 = this.nextH++; this.handles[h0] = { path: pa0, pos: 0, batch: 0, used: Date.now() }; if (first.i === 0x602) this.addFile(pa0, new Uint8Array(0)); return st(h0, 2); } }
       if (op === 0x03) { delete this.handles[first.i]; return st(0); }
       if (op === 0x07) { this.handles[first.i].pos = second.u; return st(second.u); }
       if (op === 0x06) {
@@ -186,6 +193,23 @@
   };
   /* Puerto Web Serial falso (como el del ordenador) con la SP simulada. sim.breakNext = n: tras n bytes enviados a la app, la lectura
      falla con BreakError (como la SP real al cambiar de proyecto); el puerto sigue abierto y port.readable es un flujo nuevo. */
+  /* Programa de Mac 26.12.24: shDesktop.spSerial falso (el proceso principal lee el puerto). opts.none = sin puertos */
+  root.installFakeNative = function (setup, opts) {
+    opts = opts || {}; var sim = null, ids = 0, open = {};
+    root.shDesktop = root.shDesktop || {};
+    root.shDesktop.spSerial = {
+      list: function () { return Promise.resolve(opts.none ? [] : [{ path: '/dev/cu.usbmodemSP4041', sp: true, name: 'SP-404MKII' }, { path: '/dev/cu.usbmodemOTRO', sp: false, name: 'otro' }]); },
+      open: function (path, onData, onClosed) {
+        root.__nativeOpened = path;
+        sim = root.__sim = new Sim({ project: 2 }); if (setup) setup(sim);
+        var id = 'sp' + (++ids); open[id] = { onData: onData, onClosed: onClosed };
+        sim.onData = function (u8) { if (open[id]) { var ck = sim.chunk || u8.length || 1; for (var o = 0; o < u8.length; o += ck) open[id].onData(new Uint8Array(u8.subarray(o, o + ck))); } };
+        return Promise.resolve({ id: id, path: path });
+      },
+      write: function (id, u8) { if (!open[id]) return Promise.reject(new Error('cerrado')); sim.write(new Uint8Array(u8)); return Promise.resolve(true); },
+      close: function (id) { delete open[id]; return Promise.resolve(true); }
+    };
+  };
   root.installFakeSerial = function (setup) {
     var sim = null, ctrl = null, readable = null;
     function mk() {
