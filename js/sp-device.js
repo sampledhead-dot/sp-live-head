@@ -34,6 +34,7 @@
     }
     d.onStatus = function (st) { onSt(st, false); };
     d.onPush = function (m) {                    // golpe de pad en la SP: se pregunta ya cuál
+      fl.pushes++;
       try {                                      // el aviso trae los ajustes del proyecto: tempos cambiados en la SP
         var pl = m && m.p; if (pl && pl.length >= 3 + 22 * 4 && V.st && pl[1] === V.st.project) {
           var ws = []; for (var i = 0; i < 28 && 3 + i * 4 + 4 <= pl.length; i++) ws.push((pl[3 + i * 4] | (pl[4 + i * 4] << 8) | (pl[5 + i * 4] << 16) | (pl[6 + i * 4] << 24)) >>> 0);
@@ -57,24 +58,38 @@
   V.follow = { on: true, sound: false, project: true, edit: true };
   try { var fs = JSON.parse(localStorage.getItem('splive.follow') || 'null'); if (fs) { V.follow.on = fs.on !== false; V.follow.sound = !!fs.sound; V.follow.project = fs.project !== false; V.follow.edit = fs.edit !== false; } } catch (e) { }
   V.saveFollow = function () { try { localStorage.setItem('splive.follow', JSON.stringify(V.follow)); } catch (e) { } };
-  var fl = { id: null, pos: 0xFFFFFFFF, hitAt: 0, raw: '' };
+  var fl = { id: null, pos: 0xFFFFFFFF, hitAt: 0, raw: '', hits: 0, pushes: 0, polls: 0, lastLog: 0, live: null };
+  /* Lo que llega de la SP, para verlo en la ventana de la SP y en el informe (diagnóstico del seguimiento) */
+  V.liveText = function () {
+    var st = V.st || {};
+    if (!V.connected()) return '';
+    var pid = st.bank != null && st.bank <= 9 && st.pad <= 15 ? M.BANKS[st.bank] + ('0' + (st.pad + 1)).slice(-2) : '—';
+    return 'Recibiendo de la SP: proyecto ' + ((st.project | 0) + 1) + ' · pad ' + pid + ' · ' + (st.pos === 0xFFFFFFFF || st.pos == null ? 'en silencio' : 'sonando') +
+      (st.menu ? ' · pantalla de ajustes' : '') + ' · golpes vistos ' + fl.hits + ' · avisos 7D ' + fl.pushes + ' · lecturas ' + fl.polls;
+  };
   V.onFollow = null;                              // lo pone la interfaz: function (id, hit, st)
   V.statusText = function () { return fl.raw; };
   function follow(st, pushed) {
     if (!st || st.bank == null) return;
+    fl.polls++;
     // bytes del estado sin la posición (8–11): si cambian se anota en el informe, para descifrar lo que falta (¿modo patrón?)
     var raw = (st.raw || []).map(function (b, i) { return i >= 8 && i <= 11 ? '..' : ('0' + b.toString(16)).slice(-2); }).join(' ');
     if (raw && raw !== fl.raw) SPL.step('SP estado: ' + raw);
     fl.raw = raw;
-    if (st.menu || st.bank > 9 || st.pad > 15) { fl.pos = st.pos; return; }
+    // byte 12 = 4: la SP enseña una pantalla de ajustes; los pads siguen eligiéndose, así que también se siguen (antes se ignoraban)
+    if (st.bank > 9 || st.pad > 15) { fl.pos = st.pos; return; }
     var id = M.BANKS[st.bank] + ('0' + (st.pad + 1)).slice(-2), now = Date.now();
     var none = st.pos === 0xFFFFFFFF, prevNone = fl.pos === 0xFFFFFFFF, P = SPL.state.P, pad = P && P.padById[id];
     var restart = !none && (prevNone || id !== fl.id || (pad && pad.reverse ? st.pos > fl.pos + 4800 : st.pos + 4800 < fl.pos));
     var hit = pushed || (restart && now - fl.hitAt > 250);
     var sel = id !== fl.id;
     fl.id = id; fl.pos = st.pos;
-    if (hit) fl.hitAt = now;
+    if (hit) {
+      fl.hitAt = now; fl.hits++;
+      if (id !== fl.lastLogId || now - fl.lastLog > 1500) { fl.lastLog = now; fl.lastLogId = id; SPL.step('SP: golpe en ' + id + (pushed ? ' (aviso 7D)' : ' (posición)') + ' · golpes ' + fl.hits + ' · avisos ' + fl.pushes); }
+    } else if (sel) SPL.step('SP: pad elegido ' + id);
     if ((hit || sel) && V.follow.on && V.onFollow) V.onFollow(id, hit, st);
+    if (fl.live && document.body.contains(fl.live)) fl.live.textContent = V.liveText();
   }
 
   /* La SP ha cambiado de proyecto (en la máquina): la app lo abre, como la de Roland */
@@ -569,7 +584,10 @@
   };
 
   // ---------- ventana «SP-404MK2 por USB» ----------
-  V.dialog = function (ui) {
+  /* opts.send = { kind: 'app'|'splive'|'live'|'spbackup', P|rec, label }: la ventana se abre para elegir el hueco de la SP al que se envía */
+  V.dialog = function (ui, opts) {
+    opts = opts || {};
+    var sendSrc = opts.send || null;
     var wrap = el('div', 'devbox'), m;
     var head = el('div', 'devhead'), body = el('div');
     wrap.appendChild(head); wrap.appendChild(body);
@@ -592,6 +610,7 @@
       p.appendChild(el('b', null, 'SP-404MK2 conectada'));
       p.appendChild(el('small', null, ' · proyecto actual ' + ((st.project | 0) + 1) + (nm ? ' «' + nm + '»' : '') + ' · ' + V.kind));
       head.appendChild(p);
+      if (sendSrc) { tab = 'proj'; return; }      // al enviar: solo los huecos («Ver todo» vuelve a la ventana completa)
       var tabs = el('div', 'seg');
       [['proj', 'Proyectos'], ['files', 'Archivos']].forEach(function (t) { var b = el('button', tab === t[0] ? 'on' : '', t[1]); b.onclick = function () { tab = t[0]; paint(); }; tabs.appendChild(b); });
       head.appendChild(tabs);
@@ -603,16 +622,24 @@
         l.appendChild(c); l.appendChild(document.createTextNode(' ' + o[1])); fw.appendChild(l);
       });
       head.appendChild(fw);
+      var lv = el('div', 'devlive'); lv.textContent = V.liveText(); fl.live = lv; head.appendChild(lv);
       var dc = el('button', 'small', 'Desconectar'); dc.onclick = async function () { await V.disconnect(); paint(); };
       head.appendChild(dc);
     }
     function paintProjects() {
       var names = (V.info && V.info.names) || [], cur = V.st ? V.st.project : -1;
-      var list = el('div', 'projlist');
+      if (sendSrc) {
+        var sb = el('div', 'sendbanner');
+        sb.appendChild(el('b', null, '⬆ Enviar ' + sendSrc.label + ' a la SP'));
+        sb.appendChild(el('small', null, 'Elige un hueco: los vacíos están marcados. Si eliges uno con proyecto, te avisa y hace una copia de seguridad antes de sustituirlo.'));
+        var cx = el('button', 'small', 'Ver todo'); cx.onclick = function () { sendSrc = null; paint(); }; sb.appendChild(cx);
+        body.appendChild(sb);
+      }
+      var list = el('div', 'projlist' + (sendSrc ? ' sending' : ''));
       for (var i = 0; i < 16; i++) (function (i) {
         var it = el('div', 'projitem' + (i === cur ? ' cur' : '')), meta = el('div', 'meta');
         meta.appendChild(el('b', null, (i + 1) + ' · ' + (names[i] || 'PROJECT_' + (i + 1))));
-        meta.appendChild(el('small', null, i === cur ? 'Proyecto abierto ahora en la SP (se leen los pads en vivo)' : 'Se lee de la memoria de la SP'));
+        meta.appendChild(el('small', null, sendSrc ? (i === cur ? 'Abierto ahora en la SP · se sustituiría (con copia antes)' : 'Con proyecto · se sustituiría (con copia antes)') : i === cur ? 'Proyecto abierto ahora en la SP (se leen los pads en vivo)' : 'Se lee de la memoria de la SP'));
         it.appendChild(meta);
         var op = el('button', 'primary', 'Abrir en la app');
         op.onclick = async function () {
@@ -640,8 +667,9 @@
           try { var got = await V.renameProject(i + 1, nn); busy(null, ''); SPL.toast('Proyecto ' + (i + 1) + ' de la SP: «' + got + '»', 'ok'); if (ui.onSpRenamed) ui.onSpRenamed(i + 1, got); paint(); }
           catch (e) { busy(null, ''); msg.textContent = e.message || String(e); rnb.disabled = false; }
         };
-        var se = el('button', null, '⬆ Enviar aquí'); se.title = 'Enviar a este hueco de la SP un proyecto de la app (o una copia)';
-        se.onclick = function () { sendHere(i + 1, names[i] || ('PROJECT_' + (i + 1))); };
+        var se = el('button', sendSrc ? 'primary send' : 'send', '⬆ Enviar aquí'); se.title = 'Enviar a este hueco de la SP un proyecto de la app (o una copia)';
+        se.onclick = function () { if (sendSrc) confirmSend(i + 1, names[i] || ('PROJECT_' + (i + 1)), sendSrc); else sendHere(i + 1, names[i] || ('PROJECT_' + (i + 1))); };
+        if (sendSrc) { it.appendChild(se); list.appendChild(it); return; }   // al enviar, solo «Enviar aquí»
         it.appendChild(op); it.appendChild(bk); it.appendChild(rnb); it.appendChild(se); list.appendChild(it);
       })(i);
       body.appendChild(list);
@@ -652,11 +680,13 @@
           if (!sl[i]) return;
           it.classList.add('empty');
           var sm = it.querySelector('.meta small'); if (sm) sm.textContent = 'Vacío: puedes enviarle un proyecto de la app';
+          if (sendSrc) { var ss = it.querySelector('.meta small'); if (ss) ss.textContent = 'Vacío'; return; }
           var ob = it.querySelector('button.primary'); if (ob) ob.disabled = true;
           var cb = it.querySelectorAll('button')[1]; if (cb) cb.disabled = true;
           var rb = it.querySelector('button.rn'); if (rb) { rb.disabled = true; rb.title = 'Vacío: la SP no guarda nombre sin nada dentro'; }
         });
       }).catch(function () { });
+      if (sendSrc) return;
       body.appendChild(el('p', 'note', 'La copia (zip) guarda la carpeta del proyecto tal cual (PADCONF.BIN, PTN, SMPL, PICTURE): se puede abrir en la app y sirve de respaldo.'));
       // copias de seguridad hechas al guardar en la SP: restaurar en el proyecto actual
       var bx = el('div', 'devbackups'); body.appendChild(bx);
@@ -824,7 +854,7 @@
       body.appendChild(prog); body.appendChild(msg);
     }
     V.onChange(function () { if (document.body.contains(wrap)) paintHead(); });
-    m = ui.modal('SP-404MK2 por USB', wrap, [{ label: 'Cerrar' }], 'wide');
+    m = ui.modal(sendSrc ? 'Enviar a la SP-404MK2' : 'SP-404MK2 por USB', wrap, [{ label: 'Cerrar' }], 'wide');
     paint();
     return m;
   };

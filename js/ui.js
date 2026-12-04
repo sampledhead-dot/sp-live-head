@@ -234,6 +234,17 @@
     setTimeout(function () { inp.focus(); inp.select(); }, 50);
   }
   U.renameProjectDialog = renameProjectDialog;
+  /* Enviar a un hueco de la SP: el proyecto abierto o uno de «Mis proyectos» (abre la ventana de la SP en modo «elegir hueco») */
+  function sendToSpSlot(src) {
+    if (!SPL.dev.available()) { SPL.toast('Este dispositivo no puede usar el USB: usa la app SampledHead de Android o el programa de Windows/Mac', 'warn'); return; }
+    SPL.dev.dialog(U, { send: src });
+  }
+  function sendOpenToSp() {
+    var P = S.P; if (!P) return;
+    var nm = P.libName || (P.spInfo && P.spInfo.name) || P.name;
+    sendToSpSlot({ kind: 'app', P: P, label: '«' + nm + '»' });
+  }
+  U.sendToSpSlot = sendToSpSlot; U.sendOpenToSp = sendOpenToSp;
   U.libraryDialog = function () { return libraryDialog(); };
   U.onSpRenamed = function (n, nm) {               // renombrado desde la ventana de la SP: si es el proyecto abierto, también aquí
     var P = S.P; if (!P || !P.fromDevice || P.fromDevice.project !== n || P.libId) return;
@@ -262,6 +273,8 @@
           : fmtDate(rec.savedAt) + ' · ' + rec.patterns + ' patrón(es) · ' + fmtSize(rec.size) + (rec.origin ? ' · ' + rec.origin : '')));
         it.appendChild(meta);
         var op = el('button', null, 'Abrir'); op.onclick = function () { m.close(); openFromLib(rec.id); };
+        var tosp = el('button', 'lib-sp', '⬆ A la SP'); tosp.title = 'Enviarlo a un hueco de la SP-404MK2 (vacío o sustituyendo uno)';
+        tosp.onclick = function () { m.close(); sendToSpSlot({ kind: rec.kind === 'spbackup' ? 'spbackup' : rec.kind === 'splive' ? 'splive' : 'live', rec: rec, label: '«' + rec.name + '»' }); };
         var rn = el('button', 'lib-rn', '✎ Nombre'); rn.title = 'Cambiar el nombre (sin abrirlo)';
         rn.onclick = async function () {
           var nn = cleanProjName(await U.ask('Nuevo nombre del proyecto', rec.name));
@@ -276,7 +289,7 @@
           if (S.P && S.P.libId === rec.id) S.P.libId = null;
           fill();
         };
-        it.appendChild(op); it.appendChild(rn); it.appendChild(del); list.appendChild(it);
+        it.appendChild(op); it.appendChild(tosp); it.appendChild(rn); it.appendChild(del); list.appendChild(it);
       });
     }
     m = modal('Mis proyectos', wrap, [{ label: 'Cerrar' }]);
@@ -1189,7 +1202,8 @@
         it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Uno o varios (van a los pads siguientes)', has),
         it('Cargar una carpeta de audios', '🗂', function () { if (S.P) pickFolder(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Desde el pad elegido', function () { return !!S.P && canFolder(); }),
         it('MIDI desde la SP-404MK2', '🎹', midiDialog)],
-      exportar: [it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
+      exportar: [it('Enviar el proyecto a la SP-404MK2…', '⬆', sendOpenToSp, 'A un hueco vacío o sustituyendo uno (con copia antes)', has),
+        it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,

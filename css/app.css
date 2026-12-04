@@ -272,3 +272,10 @@ pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radiu
 /* nombre del proyecto (26.12.18): tocar para cambiarlo */
 #proj-name { cursor: pointer; text-decoration: underline dotted rgba(128,128,128,.5); text-underline-offset: 3px; }
 .projitem .lib-rn, .projitem .rn { white-space: nowrap; }
+/* 26.12.19: enviar a la SP desde «Mis proyectos» y lo que llega de la SP */
+.sendbanner { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 8px 10px; margin: 6px 0; border: 1px solid var(--accent, #e8691f); border-radius: 10px; }
+.sendbanner b { flex: 1 1 100%; }
+.sendbanner small { flex: 1 1 200px; opacity: .8; }
+.projlist.sending .projitem.empty { border-color: var(--accent, #e8691f); }
+.devlive { font-size: 12px; opacity: .85; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.projitem .lib-sp { white-space: nowrap; }
