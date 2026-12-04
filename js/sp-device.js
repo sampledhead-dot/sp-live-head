@@ -151,8 +151,26 @@
     if (V.st && V.st.project === n - 1) {
       prog(0.01, 'Leyendo los pads tal como están en la SP…');
       var live = await again(function () { return d.livePads(function (i) { if (i % 16 === 15) prog(0.01, 'Leyendo pads… ' + (i + 1) + '/160'); }); }, 'pads');
+      /* Justo después de cambiar de proyecto la SP aún lo está cargando y devuelve los 160 pads vacíos (informe del usuario
+         26.12.24, 21:30: proyecto 9 abierto 0,5 s después del cambio → 0 muestras; reabierto luego → las 6). Si PADCONF.BIN
+         dice que hay muestras, se espera a que termine y se vuelve a leer. */
+      var liveCount = function (lv) { return lv.words.filter(function (w) { return w && w[0] > 0; }).length; };
+      if (!liveCount(live)) {
+        var pcItem = list.filter(function (x) { return /^PADCONF\.BIN$/i.test(x.path); })[0], fileCount = 0;
+        try { var pcb = await pcItem.read(), dv = new DataView(pcb.buffer, pcb.byteOffset, pcb.byteLength); for (var q = 0; q < 160; q++) if (0xA0 + q * 172 + 4 <= pcb.length && dv.getUint32(0xA0 + q * 172) > 0) fileCount++; } catch (e) { }
+        for (var tries = 0; fileCount && !liveCount(live) && tries < 16; tries++) {
+          if (!tries) SPL.step('SP: la SP aún está cargando el proyecto ' + n + ' (pads vacíos; PADCONF.BIN tiene ' + fileCount + ' muestras); se espera');
+          prog(0.01, 'La SP está cargando el proyecto…');
+          await new Promise(function (r) { setTimeout(r, 600); }); alive();
+          live = await again(function () { return d.livePads(); }, 'pads');
+        }
+        if (fileCount && !liveCount(live)) { SPL.step('SP: los pads siguen vacíos; se usa PADCONF.BIN'); live = null; }
+        else if (fileCount) SPL.step('SP: proyecto cargado; ' + liveCount(live) + ' pads con muestra');
+      }
+      if (live) {
       try { V.info = await d.projectInfo(n - 1); } catch (e) { console.warn('[SP] ajustes', e); }   // tempos al día
       opts.live = { words: live.words, names: live.names, tempos: V.info ? V.info.tempos : null, setWords: V.info ? V.info.words : null };
+      }
     }
     opts.onProgress = function (i, n2, id) { prog(Math.min(0.99, done / Math.max(1, total)), 'Muestra ' + id + ' (' + (i + 1) + '/' + n2 + ')'); };
     var P = await SPL.sp.decode(src, opts);

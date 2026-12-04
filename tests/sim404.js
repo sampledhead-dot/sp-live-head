@@ -84,7 +84,10 @@
         for (var k = 0; k < 16; k++) { var n = this.names[k]; this.out(5, [0x35, k].concat(n.split('').map(function (x) { return x.charCodeAt(0); }))); }
         return;
       }
-      if (c === 0x9E) { var pad = p[1] | p[2] << 8; return this.out(5, this.pads[pad]); }
+      if (c === 0x9E) { var pad = p[1] | p[2] << 8;
+        // la SP tarda en cargar un proyecto tras cambiar: mientras, los pads salen vacíos (loadDelay ms; informe del 04-12 21:30)
+        if (this.loadingUntil && Date.now() < this.loadingUntil) { var e9 = this.pads[pad].slice(); for (var z = 3; z < 3 + 43 * 4 && z < e9.length; z++) e9[z] = 0; this.emptyReads = (this.emptyReads || 0) + 1; return this.out(5, e9); }
+        return this.out(5, this.pads[pad]); }
       if (c === 0x1E) { var pd = p[1] | p[2] << 8; this.pads[pd].set(p.slice(0, 199)); return this.out(5, p.slice(0, 199)); }
       if (c === 0x01) {
         var tg = p[3] | p[4] << 8, v = (p[5] | p[6] << 8 | p[7] << 16 | p[8] << 24); this.params[p[1].toString(16) + '@' + tg] = v;
@@ -114,7 +117,7 @@
       }
       if (c === 0x9D) return this.out(5, [0x1D, 0], true);
       // proyecto: cambiar (9A), borrar para importar (92), recargar (B1)
-      if (c === 0x9A) { this.project = p[1]; this.reloadProject(); this.out(5, [0x1A, 0], true); return; }
+      if (c === 0x9A) { this.project = p[1]; this.reloadProject(); if (this.loadDelay) this.loadingUntil = Date.now() + this.loadDelay; this.out(5, [0x1A, 0], true); return; }
       if (c === 0x92) {
         var pre = '/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/';
         Object.keys(this.fs).forEach(function (k) { if (k.indexOf(pre) === 0) delete self.fs[k]; });
