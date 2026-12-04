@@ -166,8 +166,7 @@
       pad.loopTop = w2[11] ? fr(w2[11]) : pad.start;
       pad.level = w2[3] > 0 && w2[3] <= 127 ? w2[3] : 127;
       pad.gate = w2[4] === 1; pad.loop = w2[5] === 0x7FFFFFFF;
-      pad.reverse = (w2[15] === 1 || w2[15] === 3);
-      if (w2[15] >= 2) P.warnings.push('Pad ' + id + ': modo ping-pong de la SP (la app lo toca hacia ' + (w2[15] === 3 ? 'atrás' : 'delante') + ').');
+      M.spExtras(pad, w2);
       pad.mute = w2[7] <= 10 ? w2[7] : 0;
       var tn = M.pitchFromSp(w2); pad.pitch = tn.pitch; pad.fine = tn.fine; pad.vinyl = tn.vinyl;
       if (!tn.vinyl && tn.stretch && Math.abs(tn.stretch - 10000) > 50) P.warnings.push('Pad ' + id + ': Time Stretch ' + (tn.stretch / 100).toFixed(1) + ' % (Vinyl apagado): la app no lo aplica.');

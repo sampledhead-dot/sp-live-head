@@ -412,18 +412,22 @@
     if (pl.remove.length) ul.appendChild(el('li', null, 'Se borran ' + pl.remove.length + ' patrón(es): ' + pl.remove.join(', ')));
     if (nTempo) ul.appendChild(el('li', null, 'Tempo de banco: ' + Object.keys(pl.tempos).map(function (b) { return SPL.BANKS[b] + ' ' + SPL.fmtBpm(pl.tempos[b]); }).join(', ')));
     w.appendChild(ul);
-    w.appendChild(el('p', 'note', 'La SP no deja escribir un patrón suelto: como hace la app de Roland al importar, se BORRA el proyecto ' + P.fromDevice.project +
-      ' de la SP y se vuelve a escribir entero con los patrones nuevos. Antes se hace una copia de seguridad (queda en «Mis proyectos» y en la ventana de la SP). Si algo falla, la app vuelve a escribir la copia.'));
-    w.appendChild(el('p', 'note', 'No apagues la SP ni quites el cable hasta que termine (se vuelven a mandar todas las muestras, unos 2 MB por segundo).'));
+    var fastL = el('label', 'chk'), fastC = el('input'); fastC.type = 'checkbox'; fastC.checked = true;
+    fastL.appendChild(fastC); fastL.appendChild(document.createTextNode(' Rápido: solo los patrones cambiados, sin borrar el proyecto (como la app de Roland 4.05; nuevo, compruébalo en la SP)'));
+    w.appendChild(fastL);
+    w.appendChild(el('p', 'note', 'Siempre se hace antes una copia de seguridad (queda en «Mis proyectos» y en la ventana de la SP). En rápido, la app escribe los patrones en el proyecto ' + P.fromDevice.project +
+      ' y le dice a la SP que los cargue; si la SP no lo acepta, sigue sola con el método completo. Completo (sin marcar): se BORRA el proyecto de la SP y se vuelve a escribir entero; si algo falla, se vuelve a escribir la copia.'));
+    w.appendChild(el('p', 'note', 'No apagues la SP ni quites el cable hasta que termine.'));
     var prog = el('div', 'progress'), bar = el('div'), msg = el('p', 'note'); prog.appendChild(bar); prog.hidden = true; w.appendChild(prog); w.appendChild(msg);
     var m = modal('Guardar patrones en la SP-404MK2', w, [{ label: 'Cancelar' }, { label: '⬆ Guardar en la SP', cls: 'primary', onClick: function (ev) {
       var btns = m.el ? m.el.querySelectorAll('button') : document.querySelectorAll('#modal button');
       Array.prototype.forEach.call(btns, function (b) { b.disabled = true; });
       prog.hidden = false;
       SPL.audio.player.stop(true);
-      SPL.dev.saveToSp(P, function (f, t) { bar.style.width = Math.round(f * 100) + '%'; msg.textContent = t; status(t); }).then(function (r) {
+      SPL.dev.saveToSp(P, function (f, t) { bar.style.width = Math.round(f * 100) + '%'; msg.textContent = t; status(t); }, { fast: fastC.checked }).then(function (r) {
         m.close(); spButton();
-        var txt = 'Guardado en la SP: ' + r.plan.write.length + ' patrón(es) escrito(s)' + (r.plan.remove.length ? ', ' + r.plan.remove.length + ' borrado(s)' : '') + '.';
+        var txt = 'Guardado en la SP' + (r.fast ? ' (rápido)' : '') + ': ' + r.plan.write.length + ' patrón(es) escrito(s)' + (r.plan.remove.length ? ', ' + r.plan.remove.length + ' borrado(s)' : '') + '.';
+        if (r.fast) txt += ' Compruébalo en la SP; si no se ve el cambio, vuelve a guardar sin «Rápido».';
         if (r.lostExtra) txt += ' Ojo: ' + r.lostExtra + ' evento(s) de Roll no se pudieron conservar (cambió la longitud del patrón).';
         status(txt); SPL.toast(txt, r.lostExtra ? 'warn' : 'ok');
       }).catch(function (e) {
@@ -1198,6 +1202,13 @@
     return used > 0 || any;
   }
   var menu = null;
+  function exportMidi() {
+    var P = S.P, pat = S.pat; if (!P || !pat) return;
+    var r = SPL.live.patternToMidi(P, pat);
+    if (!r.notes) { SPL.toast('El patrón ' + pat.id + ' no tiene notas', 'warn'); return; }
+    SPL.downloadBlob(new Blob([r.bytes], { type: 'audio/midi' }), M.cleanName(P.name || 'SP Live Head') + ' ' + pat.id + '.mid');
+    status('Patrón ' + pat.id + ' exportado a MIDI: ' + r.notes + ' nota(s) en ' + r.tracks + ' pista(s)');
+  }
   function setupMenu() {
     var H = SHC();
     if (!H || !H.ui || !H.ui.menu) { $('btn-menu').hidden = true; return; }
@@ -1216,7 +1227,8 @@
       exportar: [it('Enviar el proyecto a la SP-404MK2…', '⬆', sendOpenToSp, 'A un hueco vacío o sustituyendo uno (con copia antes)', has),
         it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
-        it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
+        it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has),
+        it('Exportar el patrón a MIDI (.mid)', '🎼', exportMidi, 'Como la app de Roland: una pista por pista de Ableton', function () { return !!(S.P && S.pat); }), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
         extra: [it('Enviar el patrón (audio) a otra app…', '🔁', async function () { var x = await patternItem(); if (x) sendItems([x]); }, null, has)] },

@@ -139,7 +139,7 @@ with sync_playwright() as p:
     pg2.evaluate("() => { SPL.state.P.tempo.banks[5] = 111; }")
     plan = pg2.evaluate("SPL.dev.planSave(SPL.state.P)")
     check(plan["tempos"] == {"5": 111} or plan["tempos"] == {5: 111}, "plan de guardar: solo el tempo de F (111): %s" % plan["tempos"])
-    pg2.evaluate("(async () => { await SPL.dev.saveToSp(SPL.state.P); window.__saved = 1; })()")
+    pg2.evaluate("(async () => { await SPL.dev.saveToSp(SPL.state.P, null, { fast: false }); window.__saved = 1; })()")
     pg2.wait_for_function("window.__saved", timeout=60000)
     r = pg2.evaluate("""(() => { const f = Object.keys(__sim.fs).find(k => /PROJECT_03\\/PADCONF.BIN$/.test(k)); const u = __sim.fs[f], dv = new DataView(u.buffer, u.byteOffset);
       return [0,2,5].map(k => ((dv.getUint32(0x40 + 4 * k, false) >>> 1) & 0xFFFF) / 100).concat([dv.getUint32(0x10, false) & 0x1FFFF]); })()""")

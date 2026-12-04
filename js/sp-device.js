@@ -207,7 +207,8 @@
     ratio = ratio || 1;
     var s = Math.round(pad.start * ratio), e = Math.min(frames, Math.round(pad.end * ratio)), lt = Math.round(pad.loopTop * ratio);
     return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.gate ? 1 : 0, loop: pad.loop ? 1 : 0,
-      flags: V.flagsFor(pad), playMode: pad.reverse ? 1 : 0, balance: 64 + (pad.pan || 0), mute: pad.mute || 0 };
+      flags: V.flagsFor(pad), playMode: M.playMode(pad), balance: 64 + (pad.pan || 0), mute: pad.mute || 0,
+      attack: SPL.clamp(pad.attack | 0, 0, 127), hold: SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100), release: SPL.clamp(pad.release | 0, 0, 127) };
   };
   // ajuste 0x70 = bits (1 Fixed Velocity, 8/16 modo cromático, 32 One Shot): se conservan los que no toca la app
   V.flagsFor = function (pad) { var o = pad.spRaw ? (pad.spRaw[10] >>> 0) & 0xFFFF : 0; return (o & ~32) | ((!pad.gate && !pad.loop) ? 32 : 0); };
@@ -239,7 +240,7 @@
     pad.name = block.name || id; pad.data = cv.wav; pad.sr = cv.sr; pad.ch = cv.ch; pad.frames = cv.frames;
     pad.start = w[1] ? fr(w[1]) : 0; pad.end = w[2] ? fr(w[2]) : cv.frames; if (!(pad.end > pad.start)) { pad.start = 0; pad.end = cv.frames; }
     pad.loopTop = w[11] ? fr(w[11]) : pad.start; pad.level = w[3] > 0 && w[3] <= 127 ? w[3] : 127;
-    pad.gate = w[4] === 1; pad.loop = w[5] === 0x7FFFFFFF; pad.reverse = w[15] === 1 || w[15] === 3;
+    pad.gate = w[4] === 1; pad.loop = w[5] === 0x7FFFFFFF; M.spExtras(pad, w);
     var tn = M.pitchFromSp(w); pad.pitch = tn.pitch; pad.fine = tn.fine; pad.vinyl = tn.vinyl; pad.mute = w[7] <= 10 ? w[7] : 0;
     pad.pan = (w[18] >= 13 && w[18] <= 115) ? Math.max(-50, Math.min(50, w[18] - 64)) : 0; pad.spRaw = w.slice(0, 25);
     pad.wav = id + '_' + M.cleanName(pad.name) + '.wav'; pad.buf = null; pad.revBuf = null; pad.bufErr = null;
@@ -280,7 +281,7 @@
   function ratioOf(pad) { return 48000 / (pad.sr || 48000); }
   function paramsFor(pad, what) {
     var r = ratioOf(pad), all = V.padParams(pad, r, Math.round(pad.frames * r)), o = {};
-    var map = { points: ['start', 'end', 'loopTop'], mode: ['gate', 'loop', 'flags', 'loopTop'], reverse: ['playMode'], level: ['level'],
+    var map = { points: ['start', 'end', 'loopTop'], mode: ['gate', 'loop', 'flags', 'loopTop'], reverse: ['playMode'], env: ['attack', 'hold', 'release'], level: ['level'],
       pan: ['balance'], mute: ['mute'] };
     if (what === 'pitch' || what === 'fine') return V.toneParams(pad);
     (map[what] || []).forEach(function (k) { o[k] = all[k]; });
@@ -398,14 +399,28 @@
     if ((si.sel || 'bank') !== T.sel) out.sel = T.sel;
     return out;
   };
-  V.saveToSp = async function (P, prog) {
-    prog = prog || function () { };
+  V.saveToSp = async function (P, prog, opts) {
+    prog = prog || function () { }; opts = opts || {};
     var Q = SPL.sp, d = V.d;
     if (!V.connected()) throw new Error('La SP-404MK2 no está conectada');
     if (!P.fromDevice) throw new Error('Este proyecto no se abrió desde la SP: ábrelo desde 🔌 SP-404 USB para poder guardarlo en ella');
     var p0 = P.fromDevice.project - 1, plan = V.planSave(P);
     V.restoring = true; d.busy++;
     var backup = null, erased = false;
+    async function settled() {
+      // ya está en la SP: lo guardado pasa a ser el punto de partida
+      P.patterns.forEach(function (pat) { if (pat.sp || pat._ptn) { pat.sp = pat.sp || { file: Q.patFile(pat.id), extra: [] }; pat.sp.sig = Q.patSig(pat); pat.sp.ticks = Math.round(pat.beats * 480); pat.sp.tsNum = pat.tsNum; delete pat._ptn; } });
+      P.spPatIds = P.patterns.map(function (p) { return p.id; });
+      if (P.spInfo) {
+        P.spInfo.tempos = P.spInfo.tempos || [];
+        Object.keys(plan.tempos).forEach(function (b) { P.spInfo.tempos[b] = plan.tempos[b]; });
+        if (plan.project != null) P.spInfo.project = plan.project;
+        if (plan.sel) P.spInfo.sel = plan.sel;
+      }
+      V.st = await d.op(function () { return d.status(); });
+      try { V.info = await d.projectInfo(p0); } catch (e) { }
+    }
+    function hex(a) { return (a || []).map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(' '); }
     try {
       await liveQ;
       if (V.st.project !== p0) { prog(0, 'Cambiando la SP al proyecto ' + (p0 + 1) + '…'); V.expectProject = p0; V.st = await d.selectProject(p0); }
@@ -417,6 +432,31 @@
       try { await SPL.lib.put({ id: SPL.lib.newId(), kind: 'spbackup', name: 'Copia SP · proyecto ' + (p0 + 1) + ' · ' + stamp, blob: zipBlob, size: zipBlob.size, savedAt: Date.now(), project: p0 + 1 }); }
       catch (e) { SPL.step('No se pudo guardar la copia en la app: ' + e.message); }
       V.lastBackup = { project: p0, files: backup, blob: zipBlob };
+      /* Rápido (26.12.26): como la app de Roland, solo los patrones cambiados, sin borrar el proyecto (ver D.importPatterns).
+         Si la SP no lo acepta, se sigue con el método completo (borrar y volver a escribir). */
+      if (opts.fast !== false) {
+        try {
+          prog(0.42, 'Guardando solo los patrones cambiados…');
+          var bks = Object.keys(plan.tempos);
+          for (var tb = 0; tb < bks.length; tb++) { var bb = Number(bks[tb]); await d.op(function () { return d.setParam(0x21 + bb, 0xFFFF, Math.round(plan.tempos[bb] * 100)); }); }
+          if (plan.project != null) await d.op(function () { return d.setParam(0x0A, 0xFFFF, Math.round(plan.project * 100)); });
+          if (plan.sel) await d.op(function () { return d.setParam(0x0B, 0xFFFF, plan.sel === 'project' ? 1 : 0); });
+          var pf = [], notesF = 0, lostF = 0;
+          P.patterns.forEach(function (pat) { if (!Q.patEdited(pat)) return; var rr = Q.patternToPtn(P, pat); pf.push([Q.patFile(pat.id), rr.bytes]); notesF += rr.notes; lostF += rr.lostExtra; pat._ptn = rr.bytes; });
+          var res = await d.importPatterns(p0, pf, plan.remove.map(function (id) { return Q.patIndex(id); }),
+            function (i, n, name) { prog(0.45 + 0.5 * i / Math.max(1, n), 'Escribiendo en la SP: ' + name + ' (' + (i + 1) + '/' + n + ')'); });
+          SPL.step('SP: patrones guardados sin borrar el proyecto (respuesta ' + hex(res.reply) + '): ' + res.wrote + ' escrito(s), ' + res.removed + ' borrado(s)');
+          for (var vi = 0; vi < Math.min(4, plan.write.length); vi++) {
+            try { var sres = await d.patternStatus(Q.patIndex(plan.write[vi])); SPL.step('SP: estado del patrón ' + plan.write[vi] + ': ' + hex(Array.prototype.slice.call(sres, 0, 8))); } catch (e) { }
+          }
+          await settled();
+          prog(1, 'Guardado en la SP');
+          return { plan: plan, notes: notesF, lostExtra: lostF, files: pf.length, fast: true };
+        } catch (ef) {
+          P.patterns.forEach(function (pat) { delete pat._ptn; });
+          SPL.step('SP: el guardado rápido no ha funcionado (' + (ef.message || ef) + '); se usa el método completo');
+        }
+      }
       // archivos nuevos
       var files = backup.filter(function (f) { return f[0] !== 'PADCONF.BIN' && !/^PTN\/PTN\d+\.BIN$/i.test(f[0]); });
       var byName = {}; backup.forEach(function (f) { byName[f[0].toUpperCase()] = f[1]; });
@@ -458,17 +498,7 @@
       files = orderFiles(files);
       erased = true;
       await d.restoreProject(p0, files, function (i, n, name) { prog(0.4 + 0.58 * i / Math.max(1, n), 'Escribiendo en la SP: ' + name + ' (' + (i + 1) + '/' + n + ')'); });
-      // ya está en la SP: lo guardado pasa a ser el punto de partida
-      P.patterns.forEach(function (pat) { if (pat.sp || pat._ptn) { pat.sp = pat.sp || { file: Q.patFile(pat.id), extra: [] }; pat.sp.sig = Q.patSig(pat); pat.sp.ticks = Math.round(pat.beats * 480); pat.sp.tsNum = pat.tsNum; delete pat._ptn; } });
-      P.spPatIds = P.patterns.map(function (p) { return p.id; });
-      if (P.spInfo) {
-        P.spInfo.tempos = P.spInfo.tempos || [];
-        Object.keys(plan.tempos).forEach(function (b) { P.spInfo.tempos[b] = plan.tempos[b]; });
-        if (plan.project != null) P.spInfo.project = plan.project;
-        if (plan.sel) P.spInfo.sel = plan.sel;
-      }
-      V.st = await d.op(function () { return d.status(); });
-      try { V.info = await d.projectInfo(p0); } catch (e) { }
+      await settled();
       prog(1, 'Guardado en la SP');
       SPL.step('Proyecto ' + (p0 + 1) + ' guardado en la SP: ' + plan.write.length + ' patrón(es) escrito(s), ' + plan.remove.length + ' borrado(s)');
       return { plan: plan, notes: notes, lostExtra: lost, files: files.length };
@@ -537,7 +567,7 @@
       w[0] = cv.smp.length; w[1] = 512 + s0 * bpf; w[2] = 512 + e0 * bpf; w[11] = 512 + lt * bpf;
       w[3] = SPL.clamp(pad.level == null ? 127 : pad.level, 0, 127); w[4] = pad.gate ? 1 : 0; w[5] = pad.loop ? 0x7FFFFFFF : 0;
       w[7] = pad.mute || 0; w[18] = 64 + SPL.clamp(pad.pan || 0, -50, 50);
-      var pm = w[15] >>> 0; w[15] = pm >= 2 ? (pad.reverse ? 3 : 2) : (pad.reverse ? 1 : 0);
+      w[15] = M.playMode(pad); w[22] = SPL.clamp(pad.attack | 0, 0, 127); w[23] = SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100); w[24] = SPL.clamp(pad.release | 0, 0, 127);
       if (pad.vinyl === false) { w[17] = 0; w[13] = SPL.clamp(pad.pitch | 0, -12, 12) >>> 0; w[14] = SPL.clamp(pad.fine | 0, -100, 100) >>> 0; }
       else { w[17] = 1; w[13] = 0; w[14] = 0; w[16] = SPL.clamp(M.spSpeed(pad), M.SPEED_MIN, M.SPEED_MAX); }
       for (k = 0; k < 43; k++) dv.setUint32(at + k * 4, w[k] >>> 0, false);

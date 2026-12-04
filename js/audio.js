@@ -35,14 +35,14 @@
       var ch = full.numberOfChannels, len = full.length;
       var rev = new AudioBuffer({ length: len, numberOfChannels: ch, sampleRate: full.sampleRate });
       for (var i = 0; i < ch; i++) { var src = full.getChannelData(i), r = rev.getChannelData(i); for (var j = 0; j < len; j++) r[j] = src[len - 1 - j]; }
-      pad.buf = full; pad.revBuf = rev; pad.bufErr = null;
+      pad.buf = full; pad.revBuf = rev; pad.ppBuf = null; pad.bufErr = null;
       if (pad.frames !== len) { pad.frames = len; pad.end = Math.min(pad.end || len, len); if (!(pad.end > pad.start)) { pad.start = 0; pad.end = len; } }
     } catch (err) {
       pad.bufErr = 'No se pudo decodificar la muestra de ' + pad.id + ': ' + (err && err.message || err);
       console.warn(pad.bufErr);
     }
   };
-  AU.invalidate = function (pad) { pad.buf = null; pad.revBuf = null; };
+  AU.invalidate = function (pad) { pad.buf = null; pad.revBuf = null; pad.ppBuf = null; };
   AU.prepareAll = async function (P, onProgress) {
     var list = P.pads.filter(function (p) { return p.data && !p.buf; }), n = 0;
     for (var i = 0; i < list.length; i++) { await AU.preparePad(P, list[i]); n++; if (onProgress) onProgress(n, list.length); }
@@ -54,6 +54,17 @@
     if (!prev) return;
     try { prev.g.gain.cancelScheduledValues(when); prev.g.gain.setTargetAtTime(0, when, 0.004); prev.src.stop(when + 0.03); } catch (e) { /* ya parada */ }
     delete voices[key];
+  }
+  /* Ping-pong de la SP (Play Mode 2 y 3): la parte S–E hacia delante y luego hacia atrás (o al revés); en bucle rebota */
+  function ppBuffer(c, pad, s, e) {
+    var key = s + ':' + e + ':' + (pad.reverse ? 1 : 0);
+    if (pad.ppBuf && pad.ppKey === key && pad.ppBuf.sampleRate === pad.buf.sampleRate) return pad.ppBuf;
+    var n = e - s, ch = pad.buf.numberOfChannels, out = new AudioBuffer({ length: Math.max(2, n * 2), numberOfChannels: ch, sampleRate: pad.buf.sampleRate });
+    for (var k = 0; k < ch; k++) {
+      var src = pad.buf.getChannelData(k), d = out.getChannelData(k);
+      for (var i = 0; i < n; i++) { var f = src[s + i], b = src[e - 1 - i]; if (pad.reverse) { d[i] = b; d[n + i] = f; } else { d[i] = f; d[n + i] = b; } }
+    }
+    pad.ppBuf = out; pad.ppKey = key; return out;
   }
   function playNote(c, dest, voices, pad, semis, when, durSec, vel, forceHold) {
     var buf = pad.reverse ? pad.revBuf : pad.buf;
@@ -68,26 +79,35 @@
     var sr = buf.sampleRate, F = buf.length;
     var s = Math.max(0, Math.min(F - 1, pad.start | 0)), e = Math.max(s + 1, Math.min(F, pad.end || F)), lt = Math.max(s, Math.min(e - 1, pad.loopTop | 0));
     var off, len, ls, le;
-    if (pad.reverse) { off = (F - e) / sr; len = (e - s) / sr; ls = (F - e) / sr; le = (F - lt) / sr; }
+    if (pad.pingpong && pad.buf) { buf = ppBuffer(c, pad, s, e); off = 0; len = buf.duration; ls = 0; le = buf.duration; }
+    else if (pad.reverse) { off = (F - e) / sr; len = (e - s) / sr; ls = (F - e) / sr; le = (F - lt) / sr; }
     else { off = s / sr; len = (e - s) / sr; ls = lt / sr; le = e / sr; }
+    // ENVELOPE de la SP: HOLD = parte que suena (%), ATTACK/RELEASE = fundidos de entrada/salida (127 = 3 s) dentro de esa parte
+    var hold = pad.hold == null ? 100 : SPL.clamp(pad.hold, 1, 100), aS = SPL.model.envSec(pad.attack), rS = SPL.model.envSec(pad.release);
+    if (!pad.loop && hold < 100) len = len * hold / 100;
     var src = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
     src.buffer = buf;
     var rate = Math.pow(2, (semis + (pad.pitch || 0) + (pad.fine || 0) / 100) / 12);
     src.playbackRate.value = rate;
     var vg = SPL.clamp(vel / 127, 0.02, 1) * SPL.clamp((pad.level == null ? 127 : pad.level) / 127, 0, 1);
-    g.gain.setValueAtTime(vg, when);
+    if (aS > 0) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vg, when + aS); } else g.gain.setValueAtTime(vg, when);
+    if (!pad.loop && rS > 0) {
+      var playDur = len / rate, rsAt = when + playDur - rS;
+      if (rsAt > when + aS) g.gain.setValueAtTime(vg, rsAt);
+      g.gain.linearRampToValueAtTime(0, when + playDur);
+    }
     src.connect(g);
     if (pan) { pan.pan.value = SPL.clamp((pad.pan || 0) / 50, -1, 1); g.connect(pan); pan.connect(dest); } else g.connect(dest);
     var latch = !!pad.loop && !pad.gate;
     if (pad.loop) { src.loop = true; src.loopStart = ls; src.loopEnd = le; src.start(when, off); }
     else src.start(when, off, len);
     if (pad.gate && !forceHold && durSec != null) {
-      var endT = when + Math.max(durSec, 0.005);
-      g.gain.setValueAtTime(vg, endT);
-      g.gain.linearRampToValueAtTime(0, endT + RELEASE);
-      src.stop(endT + RELEASE + 0.005);
+      var endT = when + Math.max(durSec, 0.005), relT = rS > 0 ? rS : RELEASE;
+      if (g.gain.cancelAndHoldAtTime) g.gain.cancelAndHoldAtTime(endT); else g.gain.setValueAtTime(vg, endT);
+      g.gain.linearRampToValueAtTime(0, endT + relT);
+      src.stop(endT + relT + 0.005);
     }
-    var v = { src: src, g: g, mute: pad.mute || 0, t0: when, rate: rate, sr: sr, from: pad.reverse ? e : s, dir: pad.reverse ? -1 : 1, s: s, e: e, lt: lt, loop: !!pad.loop, rev: !!pad.reverse, latch: latch, done: false };
+    var v = { src: src, g: g, mute: pad.mute || 0, t0: when, rate: rate, sr: sr, from: pad.reverse ? e : s, dir: pad.reverse ? -1 : 1, s: s, e: e, lt: lt, loop: !!pad.loop, rev: !!pad.reverse, pp: !!pad.pingpong, hold: hold, rel: rS, latch: latch, done: false };
     voices[pad.id] = v;
     src.onended = function () { v.done = true; if (voices[pad.id] === v) delete voices[pad.id]; try { g.disconnect(); if (pan) pan.disconnect(); } catch (e) { /* nada */ } };
     return v;
@@ -219,7 +239,9 @@
     var v = prevVoices[pad.id]; if (!v || !ctx || v.t0 == null) return -1;
     var el = (ctx.currentTime - v.t0) * v.rate * v.sr; if (el < 0) return v.from;
     var span = v.e - v.s;
-    if (!v.loop) { if (el > span) return -1; return v.rev ? v.e - el : v.s + el; }
+    if (v.pp) { var x2 = el % (2 * span); if (!v.loop && el > 2 * span * v.hold / 100) return -1; var fwd = (x2 < span) !== v.rev; var k2 = x2 < span ? x2 : x2 - span; return fwd ? v.s + k2 : v.e - k2; }
+    if (!v.loop && el > span * v.hold / 100) return -1;
+    if (!v.loop) { return v.rev ? v.e - el : v.s + el; }
     if (el <= span) return v.rev ? v.e - el : v.s + el;
     var lp = Math.max(1, v.e - v.lt), x = (el - span) % lp;
     return v.rev ? v.e - x : v.lt + x;
@@ -228,7 +250,8 @@
     var v = prevVoices[pad.id];
     if (!v || !ctx) return;
     if (!pad.gate && !force) return;     // ONE SHOT suena entero; LOOP sin GATE sigue hasta el siguiente toque
-    try { v.g.gain.cancelScheduledValues(ctx.currentTime); v.g.gain.setTargetAtTime(0, ctx.currentTime, RELEASE / 3); v.src.stop(ctx.currentTime + RELEASE * 2); } catch (e) { /* nada */ }
+    var rt = v.rel > 0 ? v.rel : RELEASE;
+    try { if (v.g.gain.cancelAndHoldAtTime) v.g.gain.cancelAndHoldAtTime(ctx.currentTime); else v.g.gain.cancelScheduledValues(ctx.currentTime); v.g.gain.setTargetAtTime(0, ctx.currentTime, rt / 3); v.src.stop(ctx.currentTime + rt * 2); } catch (e) { /* nada */ }
   };
   AU.previewNote = function (P, T, n) {
     var r = resolve(P, T, n);

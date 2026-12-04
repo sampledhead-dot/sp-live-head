@@ -172,6 +172,31 @@
     if (err) { err.wrote = wrote; throw err; }
     return wrote;
   };
+  /* Patrones sueltos como la app de Roland 4.05 (CSMPLImport::ExecPattern + PatternImportSMF), sin borrar el proyecto:
+     se escriben los PTN/PTN000nn.BIN en la carpeta del proyecto ACTUAL y luego «AC 00 00» hace que la SP los cargue (respuesta 2C).
+     Los patrones que sobran se borran con «AF patrón 00 00» (PatternDeleteFromClipBoard; respuesta 2F). */
+  D.patternStatus = function (n) { var self = this; return this.op(function () { return self.ctrl([0xAB, n & 0xFF, (n >> 8) & 0xFF], function (p) { return p[0] === 0x2B; }, 3000, 'estado del patrón'); }); };
+  D.importPatterns = async function (p0, files, removeIdx, prog) {
+    var self = this, base = S4.projPath(p0 + 1), out = { wrote: 0, removed: 0, reply: null };
+    var st = await this.op(function () { return self.status(); });
+    if (st.project !== p0) throw new Error('El proyecto ' + (p0 + 1) + ' no es el actual de la SP');
+    await this.op(function () { return self.fire([0xFB, 0x00, 0x00]); });
+    try {
+      for (var i = 0; i < files.length; i++) { if (prog) prog(i, files.length, files[i][0]); await this.writeFile(join(base, files[i][0]), files[i][1]); out.wrote++; }
+    } finally { await this.op(function () { return self.fire([0xFC, 0x00, 0x00]); }).catch(function () { }); }
+    if (files.length) {
+      var r = await this.op(function () { return self.ctrl([0xAC, 0x00, 0x00], function (p) { return p[0] === 0x2C; }, 20000, 'cargar los patrones'); });
+      out.reply = Array.prototype.slice.call(r, 0, 8);
+      if (r[1]) throw new Error('La SP no ha cargado los patrones (código ' + r[1] + ')');
+    }
+    for (var j = 0; j < (removeIdx || []).length; j++) {
+      var n = removeIdx[j];
+      var r2 = await this.op(function () { return self.ctrl([0xAF, n & 0xFF, (n >> 8) & 0xFF, 0x00, 0x00], function (p) { return p[0] === 0x2F; }, 8000, 'borrar patrón'); });
+      if (r2[1]) throw new Error('La SP no ha borrado el patrón ' + (n + 1) + ' (código ' + r2[1] + ')');
+      out.removed++;
+    }
+    return out;
+  };
   function bracket(self, fn) { return self.op(async function () { await self.fire([0xFB, 0x00, 0x00]); try { return await fn(); } finally { await self.fire([0xFC, 0x00, 0x00]).catch(function () { }); } }); }
   D.deletePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x91].concat(u16(pad), [0x00, 0x00]), 0x11, 'borrar pad'); }); };
   D.truncatePad = function (pad) { var self = this; return bracket(this, function () { return self.cmd([0x98].concat(u16(pad)), 0x18, 'recortar'); }); };
@@ -189,7 +214,7 @@
     return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x02; }, 3000, 'nombre del pad'); });
   };
   /* Ajustes de pad (set parameter 01 id): los mismos que edita la app oficial */
-  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78 };   // con Vinyl el tono va en speed (0x76, Time Stretch)
+  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78, attack: 0x7C, hold: 0x7D, release: 0x7E };   // 0x66 + palabra (22–24 = envolvente AHR)   // con Vinyl el tono va en speed (0x76, Time Stretch)
   D.setPadParams = function (pad, prm) {
     var self = this, P = S4.PARAM;
     return this.op(async function () {

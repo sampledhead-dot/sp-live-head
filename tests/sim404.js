@@ -117,6 +117,10 @@
       }
       if (c === 0x9D) return this.out(5, [0x1D, 0], true);
       // proyecto: cambiar (9A), borrar para importar (92), recargar (B1)
+      // patrones sueltos como la app de Roland 4.05: AB estado, AC cargar los PTN escritos, AF borrar (26.12.26)
+      if (c === 0xAB) { var pn = p[1] | p[2] << 8, pf = '/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/PTN/PTN' + String(pn + 1).padStart(5, '0') + '.BIN'; return this.out(5, [0x2B, p[1], p[2], this.fs[pf] ? 1 : 0], true); }
+      if (c === 0xAC) { this.log.push('CARGA PTN'); return this.out(5, [0x2C, this.acFail ? 7 : 0], true); }
+      if (c === 0xAF) { var dn = p[1] | p[2] << 8, df = '/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/PTN/PTN' + String(dn + 1).padStart(5, '0') + '.BIN'; delete this.fs[df]; this.log.push('BORRA PTN ' + (dn + 1)); return this.out(5, [0x2F, 0], true); }
       if (c === 0x9A) { this.project = p[1]; this.reloadProject(); if (this.loadDelay) this.loadingUntil = Date.now() + this.loadDelay; this.out(5, [0x1A, 0], true); return; }
       if (c === 0x92) {
         var pre = '/SP404REMOTE///' + root.TP.sp404.projPath(this.project + 1) + '/';

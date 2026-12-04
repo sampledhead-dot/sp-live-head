@@ -30,10 +30,24 @@
     return P;
   };
 
+  /* Ajustes de la SP que la app usa además de los básicos (nombres de la app de Roland 4.05 y manual v5.50 p. 161):
+     palabra 15 Play Mode 0 Forward, 1 Reverse, 2 Fwd Ping-Pong, 3 Rev Ping-Pong · 22 ATTACK 0–127 (127 = 3 s de fundido de entrada)
+     · 23 HOLD 1–100 % (parte de la muestra que suena; los fundidos van dentro) · 24 RELEASE 0–127 (127 = 3 s de fundido de salida;
+     con GATE, empieza al soltar). Comprobado con PROJECT_09 del usuario (A01: ATTACK 17 → palabra 22, RELEASE 12 → palabra 24). */
+  M.ENV_SEC = 3;
+  M.spExtras = function (pad, w) {
+    if (!w) return pad;
+    var pm = w[15] >>> 0; pad.reverse = pm === 1 || pm === 3; pad.pingpong = pm === 2 || pm === 3;
+    var a = w[22] >>> 0, h = w[23] >>> 0, r = w[24] >>> 0;
+    pad.attack = a <= 127 ? a : 0; pad.hold = h >= 1 && h <= 100 ? h : 100; pad.release = r <= 127 ? r : 0;
+    return pad;
+  };
+  M.playMode = function (pad) { return (pad.reverse ? 1 : 0) + (pad.pingpong ? 2 : 0); };
+  M.envSec = function (v) { return SPL.clamp(v | 0, 0, 127) / 127 * M.ENV_SEC; };
   M.newPad = function (P, id) {
     var bank = id[0], index = Number(id.slice(1)) - 1;
     var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
-      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, pingpong: false, attack: 0, hold: 100, release: 0, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
       buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -379,7 +393,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw'];
   M.toJSON = function (P) {
     return {
       app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',

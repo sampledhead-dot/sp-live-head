@@ -148,9 +148,11 @@
       seg.appendChild(b);
     });
     grid.appendChild(row('Disparo', seg));
-    var rv = check('REVERSE', pad.reverse, function (on) { pad.reverse = on; h.changed(pad, 'reverse'); });
+    var rv = check('REVERSE', pad.reverse, function (on) { pad.reverse = on; SPL.audio.previewStop(pad, true); h.changed(pad, 'reverse'); });
+    var pp = check('PING-PONG', !!pad.pingpong, function (on) { pad.pingpong = on; SPL.audio.previewStop(pad, true); h.changed(pad, 'reverse'); });
+    pp.title = 'Como el Play Mode de la SP: de S a E y vuelta (con REVERSE, al revés); con LOOP rebota';
     var cr = check('Tocar cromático', !!pad.chromatic, function (on) { h.setChromatic(pad, on); });
-    var r2 = el('div', 'ed-checks'); r2.appendChild(rv); r2.appendChild(cr); grid.appendChild(row('', r2));
+    var r2 = el('div', 'ed-checks'); r2.appendChild(rv); r2.appendChild(pp); r2.appendChild(cr); grid.appendChild(row('', r2));
     grid.appendChild(slider('LEVEL', 0, 127, 1, pad.level, function (x) { return String(x); }, function (x) { pad.level = x; }, 'level'));
     grid.appendChild(slider('PAN', -50, 50, 1, pad.pan || 0, function (x) { return x === 0 ? 'C' : (x < 0 ? 'L' + (-x) : 'R' + x); }, function (x) { pad.pan = x; }, 'pan'));
     grid.appendChild(slider('PITCH', -12, 12, 1, pad.pitch || 0, function (x) { return (x > 0 ? '+' : '') + x + ' st'; }, function (x) { pad.pitch = x; }, 'pitch'));
@@ -159,6 +161,17 @@
     for (var i = 0; i <= 10; i++) { var o = el('option', null, i ? String(i) : 'Off'); o.value = i; if ((pad.mute | 0) === i) o.selected = true; mg.appendChild(o); }
     mg.onchange = function () { pad.mute = Number(mg.value); h.changed(pad, 'mute'); };
     grid.appendChild(row('MUTE GROUP', mg));
+    // ENVELOPE como en la SP (SHIFT + PITCH/SPEED; manual v5.50 p. 161): ATTACK y RELEASE 0–127 (127 = 3 s), HOLD 1–100 %
+    var secs = function (x) { return x ? (x / 127 * SPL.model.ENV_SEC).toFixed(2).replace('.', ',') + ' s' : '0'; };
+    grid.appendChild(slider('ATTACK', 0, 127, 1, pad.attack | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.attack = x; }, 'env', 0));
+    grid.appendChild(slider('HOLD', 1, 100, 1, pad.hold == null ? 100 : pad.hold, function (x) { return x + ' %'; }, function (x) { pad.hold = x; }, 'env', 100));
+    grid.appendChild(slider('RELEASE', 0, 127, 1, pad.release | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.release = x; }, 'env', 0));
+    var w = pad.spRaw || [];
+    if (w.length > 21) {
+      var info = el('p', 'hint', 'Otros ajustes de la SP (se conservan al guardar y enviar): efecto del pad ' + (w[6] ? 'sí' : 'no') +
+        ' · BUS FX ' + (w[20] >>> 0) + ' · PAD LINK ' + ((w[19] >>> 0) || 'no') + ' · ROLL ' + (w[21] >>> 0) + '.');
+      grid.appendChild(info);
+    }
     box.appendChild(grid);
     box.appendChild(el('p', 'hint', M.isOneShot(pad) ? 'ONE SHOT (por defecto): suena entera, de S a E, al disparar.'
       : pad.gate && pad.loop ? 'GATE + LOOP: suena en bucle (de S a E y luego desde L) mientras se pulsa o mientras dura la nota.'
@@ -184,12 +197,12 @@
 
     function row(label, node) { var r = el('div', 'ed-row'); r.appendChild(el('label', null, label)); r.appendChild(node); return r; }
     function check(label, on, fn) { var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = function () { fn(c.checked); }; l.appendChild(c); l.appendChild(document.createTextNode(' ' + label)); return l; }
-    function slider(label, min, max, step, value, show, set, what) {
+    function slider(label, min, max, step, value, show, set, what, def) {
       var w = el('div', 'ed-sl'), r = el('input'), o = el('output');
       r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = value; o.textContent = show(Number(value));
       r.oninput = function () { set(Number(r.value)); o.textContent = show(Number(r.value)); };
       r.onchange = function () { h.changed(pad, what); };
-      r.ondblclick = function () { var d = what === 'level' ? 127 : 0; r.value = d; set(d); o.textContent = show(d); h.changed(pad, what); };
+      r.ondblclick = function () { var d = def != null ? def : what === 'level' ? 127 : 0; r.value = d; set(d); o.textContent = show(d); h.changed(pad, what); };
       w.appendChild(r); w.appendChild(o);
       return row(label, w);
     }

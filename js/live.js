@@ -34,11 +34,20 @@
     setv(sr, 'DefaultDuration', pad.frames);
     setv(sr, 'DefaultSampleRate', pad.sr);
     var s = clamp(pad.start | 0, 0, pad.frames - 1), e = clamp(pad.end | 0, s + 1, pad.frames), lt = clamp(pad.loopTop | 0, s, e - 1);
+    var hold = pad.hold == null ? 100 : clamp(pad.hold, 1, 100);          // HOLD de la SP: solo suena esa parte (desde donde empieza a sonar)
+    if (!pad.loop && hold < 100) { var keep = Math.max(1, Math.round((e - s) * hold / 100)); if (pad.reverse && !pad.pingpong) s = e - keep; else e = s + keep; lt = clamp(lt, s, e - 1); }
     setv(part, 'SampleStart', s);
     setv(part, 'SampleEnd', e - 1);
     setv(part, 'SustainLoop/Start', pad.loop ? lt : s); setv(part, 'SustainLoop/End', e - 1);
     setv(part, 'ReleaseLoop/Start', s); setv(part, 'ReleaseLoop/End', e - 1);
     return part;
+  }
+  /* ENVELOPE de la SP → Live: ATTACK/RELEASE (127 = 3 s) son los fundidos de One-Shot (ms); en Classic (LOOP), Attack/Release del envolvente */
+  function setEnv(dev, pad) {
+    var a = M.envSec(pad.attack) * 1000, r = M.envSec(pad.release) * 1000;
+    if (!a && !r) return;
+    if (!pad.loop) { if (a) trySet(dev, 'VolumeAndPan/OneShotEnvelope/FadeInTime/Manual', fmt(a)); if (r) trySet(dev, 'VolumeAndPan/OneShotEnvelope/FadeOutTime/Manual', fmt(r)); }
+    else { if (a) trySet(dev, 'VolumeAndPan/Envelope/AttackTime/Manual', fmt(Math.max(0.1, a))); if (r) trySet(dev, 'VolumeAndPan/Envelope/ReleaseTime/Manual', fmt(Math.max(0.1, r))); }
   }
   // nivel, panorama y tono (mismas rutas en Simpler y en Sampler)
   function setTone(dev, pad) {
@@ -113,6 +122,38 @@
     return out;
   };
 
+  /* Patrón → archivo MIDI (SMF tipo 1, 480 ppq), como «Export Pattern as SMF» de la app de Roland: una pista por pista de Ableton
+     (mismas notas que en el .als: Drum Rack del banco o del canal, y la cromática con 60 = tono original), con su tempo y compás. */
+  L.patternToMidi = function (P, pat) {
+    var PPQ = 480, tracks = M.liveTracks(P), out = [], bytes = [];
+    function vlq(n) { var b = [n & 0x7F]; n >>= 7; while (n > 0) { b.unshift((n & 0x7F) | 0x80); n >>= 7; } return b; }
+    function str(t) { return Array.from(new TextEncoder().encode(t)); }
+    function chunk(id, data) { var l = data.length; return str(id).concat([l >>> 24 & 255, l >>> 16 & 255, l >>> 8 & 255, l & 255], data); }
+    function track(name, events) {          // events: [{t (ticks), b: bytes}]
+      events.sort(function (a, b) { return a.t - b.t || (a.off === b.off ? 0 : a.off ? -1 : 1); });
+      var d = [0, 0xFF, 0x03].concat(vlq(str(name).length), str(name)), last = 0;
+      events.forEach(function (e) { d = d.concat(vlq(Math.max(0, e.t - last)), e.b); last = e.t; });
+      var end = Math.round(pat.beats * PPQ); d = d.concat(vlq(Math.max(0, end - last)), [0xFF, 0x2F, 0x00]);
+      return chunk('MTrk', d);
+    }
+    var us = Math.round(60000000 / (pat.bpm || 120)), den = Math.round(Math.log2(pat.tsDen || 4));
+    var tempo = [{ t: 0, b: [0xFF, 0x51, 0x03, us >>> 16 & 255, us >>> 8 & 255, us & 255] }, { t: 0, b: [0xFF, 0x58, 0x04, pat.tsNum || 4, den, 24, 8] }];
+    out.push(track(pat.id + ' ' + SPL.fmtBpm(pat.bpm) + ' BPM', tempo));
+    var count = 0, nc = 0;
+    tracks.forEach(function (T) {
+      var ch = 9, ev = [];                  // baterías en el canal 10; cada pista cromática en su canal (1–9, 11–16)
+      if (T.kind !== 'drum') { ch = nc < 9 ? nc : Math.min(15, nc + 1); nc++; }
+      L.trackNotes(P, T, pat).forEach(function (n) {
+        var t0 = Math.round(n.t * PPQ), t1 = Math.max(t0 + 1, Math.round((n.t + n.d) * PPQ)), k = SPL.clamp(n.k | 0, 0, 127), v = SPL.clamp(n.v | 0, 1, 127);
+        ev.push({ t: t0, b: [0x90 | ch, k, v] }); ev.push({ t: t1, off: true, b: [0x80 | ch, k, 0] }); count++;
+      });
+      if (ev.length) out.push(track(T.name, ev));
+    });
+    var head = chunk('MThd', [0, 1, 0, out.length, PPQ >> 8, PPQ & 255]);
+    out.forEach(function (c) { head = head.concat(c); });
+    return { bytes: new Uint8Array(head), notes: count, tracks: out.length - 1 };
+  };
+
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
   L.exportZip = async function (P, opts) {
     opts = opts || {};
@@ -159,6 +200,7 @@
             setv(sim, 'Player/LoopModulators/LoopOn/Manual', 'true');
             setv(sim, 'VolumeAndPan/Envelope/ReleaseTime/Manual', '50.0000038');
           }
+          setEnv(sim, p);
           setv(br, 'Color', color);
           brs.appendChild(br);
         });
@@ -173,6 +215,7 @@
         setTone(ms, p);
         if (p.reverse) setv(ms, 'Player/Reverse/Manual', 'true');
         if (p.loop) setv(ms, 'Player/LoopModulators/LoopOn/Manual', 'true');
+        setEnv(ms, p);
         nm = T.name;
       }
       setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', color);
@@ -279,6 +322,12 @@
         var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);
         var pan = Number(val(dev, 'VolumeAndPan/Panorama/Manual')); if (isFinite(pan)) pad.pan = Math.round(clamp(pan, -1, 1) * 50);
         var tk = Number(val(dev, 'Pitch/TransposeKey/Manual')); if (isFinite(tk)) pad.pitch = clamp(Math.round(tk), -24, 24);
+        // fundidos de One-Shot (ms) → ATTACK / RELEASE de la SP (127 = 3 s); en bucle, el envolvente Attack/Release
+        var toSp = function (ms) { return clamp(Math.round(ms / (M.ENV_SEC * 1000) * 127), 0, 127); };
+        var fi = Number(val(dev, pad.loop ? 'VolumeAndPan/Envelope/AttackTime/Manual' : 'VolumeAndPan/OneShotEnvelope/FadeInTime/Manual'));
+        var fo = Number(val(dev, pad.loop ? 'VolumeAndPan/Envelope/ReleaseTime/Manual' : 'VolumeAndPan/OneShotEnvelope/FadeOutTime/Manual'));
+        if (isFinite(fi) && fi >= 2) pad.attack = toSp(fi);
+        if (!pad.loop && isFinite(fo) && fo >= 2) pad.release = toSp(fo);
         var tf = Number(val(dev, 'Pitch/TransposeFine/Manual')); if (isFinite(tf)) pad.fine = clamp(Math.round(tf), -100, 100);
         var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
         if (pad.loop && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);

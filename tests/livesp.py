@@ -74,6 +74,7 @@ with sync_playwright() as p:
     check(plan["write"] == ["A02", "A08"] and plan["remove"] == ["A06"] and plan["tempos"] == {}, "plan: escribir %s, borrar %s, tempos %s" % (plan["write"], plan["remove"], plan["tempos"]))
     check("(3)" in pg.inner_text("#btn-pat-sp"), "botón «%s»" % pg.inner_text("#btn-pat-sp"))
     pg.click("#btn-pat-sp")
+    pg.uncheck("#modal .chk input")      # método completo (el rápido se prueba en fastptn.py)
     pg.click("#modal-foot button:has-text('Guardar en la SP')")
     pg.wait_for_function("!document.querySelector('#modal') || document.querySelector('#modal').hidden", timeout=120000)
     lg = pg.evaluate("__sim.log.filter(x => /BORRADO|RECARGADO/.test(x)).join(',')")
@@ -99,7 +100,7 @@ with sync_playwright() as p:
     check(rr["a13"] == ["NUEVO", 90, 4] and rr["d01"] and not rr["a15"], "reabierto: pads editados en vivo se conservan %s" % rr["a13"])
     check(abs(rr["tempo"] - 80) < 0.01, "reabierto: tempo del banco A = %s" % rr["tempo"])
     # todos los patrones reescritos por la app (no copiados) deben volver a leerse igual
-    pg.evaluate("(async () => { const P = SPL.state.P; P.patterns.forEach(p => { if (p.sp) p.sp.sig = 'forzar'; }); await SPL.dev.saveToSp(P); const Q = await SPL.dev.openProject(3); window.__P3 = Q; })()")
+    pg.evaluate("(async () => { const P = SPL.state.P; P.patterns.forEach(p => { if (p.sp) p.sp.sig = 'forzar'; }); await SPL.dev.saveToSp(P, null, { fast: false }); const Q = await SPL.dev.openProject(3); window.__P3 = Q; })()")
     pg.wait_for_function("window.__P3", timeout=120000)
     diff = pg.evaluate("""(() => { const A = SPL.state.P, B = __P3, out = [];
       A.patterns.forEach(p => { const q = B.patterns.find(x => x.id === p.id); if (!q || SPL.sp.patSig(q) !== SPL.sp.patSig(p)) out.push(p.id); }); return out; })()""")
@@ -108,7 +109,7 @@ with sync_playwright() as p:
     print("== Si falla a mitad, se restaura la copia ==")
     before = pg.evaluate("Object.keys(__sim.fs).filter(k => k.indexOf('%s') === 0).sort().map(k => k + ':' + __sim.fs[k].length).join('|')" % PRE)
     err = pg.evaluate("""(async () => { const P = SPL.state.P; const a3 = P.patterns.find(p => p.id === 'A03'); const k = Object.keys(a3.clips)[0]; a3.clips[k][0].v = 11;
-      __sim.failWrites = 6; try { await SPL.dev.saveToSp(P); return 'sin error'; } catch (e) { return e.message; } })()""")
+      __sim.failWrites = 6; try { await SPL.dev.saveToSp(P, null, { fast: false }); return 'sin error'; } catch (e) { return e.message; } })()""")
     after = pg.evaluate("Object.keys(__sim.fs).filter(k => k.indexOf('%s') === 0).sort().map(k => k + ':' + __sim.fs[k].length).join('|')" % PRE)
     check("restaurado la copia" in err, "error al escribir → «%s»" % err[:110])
     check(before == after, "la SP vuelve a tener exactamente los archivos de antes")
