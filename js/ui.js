@@ -914,8 +914,10 @@
      CHROMATIC como la pantalla de la SP (foto del usuario, 04-12-2026): la escala sube desde abajo a la izquierda, fila a fila
      (pads 13–16, 9–12, 5–8, 1–4) y el tono original está en el «pad del 0» (5 por defecto): pad 13 = −8 … pad 5 = 0 … pad 4 = +7.
      Se graba en la pista cromática del pad (en la SP, b3 = 141 + semitonos; ver SPL.sp.B3_ZERO).
-     16 VELOCITY: pad 1 = 127 … pad 16 = 1 (los valores de la SP; el orden, por cómo se tocaron en «demo sh», sin confirmar con la SP). */
-  var VEL16 = [127, 110, 100, 90, 80, 70, 60, 50, 40, 30, 25, 20, 15, 10, 5, 1];
+     16 VELOCITY como la pantalla de la SP (foto del usuario, 04-12-2026): los 16 valores suben desde abajo a la izquierda, igual que
+     CHROMATIC: pads 13–16 = 1, 5, 10, 15 · 9–12 = 20, 25, 30, 40 · 5–8 = 50, 60, 70, 80 · 1–4 = 90, 100, 110, 127. */
+  var VEL_UP = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 127];
+  var VEL16 = []; for (var vi = 0; vi < 16; vi++) VEL16.push(VEL_UP[M.chromPos(vi)]);
   S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
   function keySemis(i) { return M.chromKey(i, S.chromZero) + (S.chromShift || 0); }
   S.chromZero = (function () { try { var z = Number(localStorage.getItem('splive.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } })();

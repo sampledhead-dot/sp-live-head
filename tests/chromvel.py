@@ -42,7 +42,8 @@ with sync_playwright() as p:
     pg.click("#pad-mode button:has-text('PADS')"); pg.evaluate("SPL.ui.selectPad('B02')")
     pg.click("#pad-mode button:has-text('16 VELOCITY')")
     vl = pg.eval_on_selector_all("#pad-grid .pad .kbig", "e => e.map(x => x.textContent)")
-    check(vl[0] == "127" and vl[15] == "1" and len(vl) == 16, "pads: 127 … 1: %s" % vl[:4])
+    # pantalla 16 VELOCITY de la SP del usuario (foto 04-12-2026)
+    check(vl == ["90", "100", "110", "127", "50", "60", "70", "80", "20", "25", "30", "40", "1", "5", "10", "15"], "pads como en la SP (arriba 90…127, abajo 1…15): %s" % vl)
     pg.evaluate("SPL.state.rec = true"); pg.click("#btn-play"); pg.wait_for_timeout(300)
     # por MIDI (reparto B): el pad 4 de la SP (nota 27) y el 13 (nota 12)
     pg.evaluate("SPL.midi.setNoteMode('B'); SPL.midi.handle(new Uint8Array([0x90, 27, 100])); setTimeout(() => SPL.midi.handle(new Uint8Array([0x80, 27, 0])), 80)")
@@ -50,7 +51,7 @@ with sync_playwright() as p:
     pg.evaluate("SPL.midi.handle(new Uint8Array([0x90, 12, 100])); setTimeout(() => SPL.midi.handle(new Uint8Array([0x80, 12, 0])), 80)")
     pg.wait_for_timeout(250); pg.click("#btn-play"); pg.evaluate("SPL.state.rec = false")
     vs = pg.evaluate("(SPL.state.pat.clips['B'] || []).map(n => [n.k, n.v])")
-    check(vs == [[pg.evaluate("SPL.model.padNote(1)"), 90], [pg.evaluate("SPL.model.padNote(1)"), 15]], "por MIDI se graba B02 con velocidad 90 (pad 4) y 15 (pad 13): %s" % vs)
+    check(vs == [[pg.evaluate("SPL.model.padNote(1)"), 127], [pg.evaluate("SPL.model.padNote(1)"), 1]], "por MIDI se graba B02 con velocidad 127 (pad 4) y 1 (pad 13): %s" % vs)
     print("== Live y SP ==")
     b64 = pg.evaluate("""async () => { const r = await SPL.live.exportZip(SPL.state.P); const a = new Uint8Array(await r.blob.arrayBuffer());
        let s = ''; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode.apply(null, a.subarray(i, i + 32768)); return btoa(s); }""")
@@ -59,8 +60,8 @@ with sync_playwright() as p:
     check(i > 0 and j > 0 and len(re.findall(r'<ReceivingNote Value="\d+"', x[i:j])) == 2, "Live: «Banco B» (Drum Rack con B02 y B03) + pista cromática de B01")
     ptn = pg.evaluate("Array.from(SPL.sp.patternToPtn(SPL.state.P, SPL.state.pat).bytes)")
     ev = [(ptn[k + 1], ptn[k + 3], ptn[k + 4]) for k in range(0, len(ptn) - 16, 8) if 0x2F <= ptn[k + 1] <= 0x7E]
-    check(sorted(e[1] for e in ev if e[0] == 0x2F + 16) == [136, 141, 144] and sorted(e[2] for e in ev if e[0] == 0x2F + 17) == [15, 90],
-          "para la SP: B01 con teclas b3 136/141/144 (tono original = 141) y B02 con velocidades 90/15")
+    check(sorted(e[1] for e in ev if e[0] == 0x2F + 16) == [136, 141, 144] and sorted(e[2] for e in ev if e[0] == 0x2F + 17) == [1, 127],
+          "para la SP: B01 con teclas b3 136/141/144 (tono original = 141) y B02 con velocidades 127/1")
     r9 = pg.evaluate("() => { localStorage.setItem('splive.chromZero', '9'); const b = Array.from(SPL.sp.patternToPtn(SPL.state.P, SPL.state.pat).bytes); localStorage.setItem('splive.chromZero', '5');" +
                      " const o = []; for (let k = 0; k < b.length - 16; k += 8) if (b[k + 1] === 0x2F + 16) o.push(b[k + 3]); return o.sort((x, y) => x - y); }")
     check(r9 == [132, 137, 140], "con el 0 en el pad 9 el tono original es b3 = 137 (como «demo sh 2»): %s" % r9)
