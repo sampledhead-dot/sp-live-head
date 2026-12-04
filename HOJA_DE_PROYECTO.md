@@ -96,7 +96,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `spsend.py` (móvil): seguir con la SP en pantalla de ajustes, línea en vivo y golpes en el informe; «⬆ A la SP» en «Mis proyectos» → hueco vacío (7) y sustituir (3, aviso, segundo toque, copia) con ☰.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Límites conocidos (26.12.20)
+## Límites conocidos (26.12.21)
 - **CHROMATIC con el 0 en otro pad que no sea el 5**: que b3 siga al pad del 0 sale de «demo sh 2» (0 en el pad 9), sin una prueba hecha a propósito; b3 = 152 en «demo sh» (fuera de las 16 teclas) sin explicar.
 - **Seguir a la SP en el móvil** (informe del usuario 04-12, APK, firmware 5.50): en el informe el byte del pad (5) no cambió nunca y no se vieron golpes; puede ser que en el firmware 5.50 el estado no diga el pad tocado (SparkyMK2 lo confirmó con el 5.52). La línea «Recibiendo de la SP» y el informe nuevo lo aclararán.
 - **Efectos de la SP sobre el audio de la app** (informe del usuario 04-12): el audio del móvil entra en la SP como entrada externa por USB (EXT SOURCE; su bus se elige con REMAIN + EXT SOURCE: BUS 1, BUS 2 o DRY, manual v5.50). Con otras apps los efectos se aplican y con la app no; la app no cambia nada de eso. Sospecha: la sesión USB de la app (modo remoto de la SP, «MKII EXIT»). Pendiente de la prueba del usuario (Desconectar en la ventana de la SP y volver a reproducir).
