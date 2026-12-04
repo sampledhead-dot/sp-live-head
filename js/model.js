@@ -126,9 +126,93 @@
     M.tracks(P);
     return b;
   };
-  M.movePad = function (P, fromId, toId, exchange) {
+  /* ---------- canales para Ableton ----------
+     Cada pad puede ir a un canal (pad.group: «Baterías», «Bajo», «Samples» u otro nombre). Al exportar a Live, cada canal es una pista
+     con su instrumento y sus notas; los pads sin canal siguen en «Banco X». P.groupOpts[nombre].split = una pista por pad. */
+  M.GROUPS = ['Baterías', 'Bajo', 'Samples'];
+  M.groupNames = function (P) {
+    var out = M.GROUPS.slice();
+    P.pads.forEach(function (p) { if (p.group && out.indexOf(p.group) < 0) out.push(p.group); });
+    Object.keys(P.groupOpts || {}).forEach(function (g) { if (out.indexOf(g) < 0) out.push(g); });
+    return out;
+  };
+  M.cleanGroup = function (g) { return String(g || '').replace(/[\u0000-\u001f"<>·]/g, '').replace(/\s+/g, ' ').trim().slice(0, 32); };
+  /* Pistas de Live: [{ name, kind: 'drum' | 'chrom', pads: [...], group }], en el orden del primer pad.
+     drum: Drum Rack; con canal, cada pad su nota desde 36 (C1) en orden de pad; sin canal («Banco X»), la nota de la rejilla de la SP.
+     chrom: un pad tocado en cromático, pista Sampler (nota 60 = tono del pad). */
+  M.liveTracks = function (P) {
+    var pads = P.pads.filter(M.hasSound).slice().sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    var groups = {}, order = [], out = [];
+    pads.forEach(function (p) {
+      var g = M.cleanGroup(p.group), key = g ? 'g:' + g : 'b:' + p.bank;
+      if (!groups[key]) { groups[key] = { key: key, group: g, bank: g ? null : p.bank, pads: [] }; order.push(groups[key]); }
+      groups[key].pads.push(p);
+    });
+    // bancos con notas de pads sin muestra (p. ej. tras «Borrar»): siguen en su pista «Banco X», como antes
+    P.patterns.forEach(function (pat) {
+      Object.keys(pat.clips).forEach(function (b) {
+        if (b.length !== 1 || groups['b:' + b]) return;
+        var orphan = (pat.clips[b] || []).some(function (n) { var i = M.padIndexFromNote(n.k), q = i >= 0 && P.padById[M.padLabel(b, i)]; return !(q && M.hasSound(q)); });
+        if (orphan) { groups['b:' + b] = { key: 'b:' + b, group: '', bank: b, pads: [] }; order.push(groups['b:' + b]); }
+      });
+    });
+    order.forEach(function (G) {
+      var drums = G.pads.filter(function (p) { return !p.chromatic; }), chrom = G.pads.filter(function (p) { return p.chromatic; });
+      var split = G.group && P.groupOpts && P.groupOpts[G.group] && P.groupOpts[G.group].split;
+      function nm(p) { return p.id + ' ' + String(p.name || '').replace(/["·]/g, '').trim().slice(0, 24); }
+      if (G.group) {
+        if (split) drums.forEach(function (p) { out.push({ name: G.group + ' · ' + nm(p), kind: 'drum', pads: [p], group: G.group, noteOf: function () { return 36; }, first: p.id }); });
+        else if (drums.length) out.push({ name: G.group, kind: 'drum', pads: drums, group: G.group, noteOf: (function (list) { return function (p) { return 36 + list.indexOf(p); }; })(drums), first: drums[0].id });
+        chrom.forEach(function (p) { out.push({ name: G.group + ' · ' + nm(p), kind: 'chrom', pads: [p], group: G.group, first: p.id }); });
+      } else {
+        if (drums.length || !G.pads.length) out.push({ name: 'Banco ' + G.bank, kind: 'drum', pads: drums, group: '', bank: G.bank, noteOf: function (p) { return M.padNote(p.index); }, first: drums.length ? drums[0].id : G.bank + '01' });
+        chrom.forEach(function (p) { out.push({ name: nm(p) + ' (cromático)', kind: 'chrom', pads: [p], group: '', first: p.id }); });
+      }
+    });
+    // primero los canales (en el orden de su primer pad); después, como siempre, los bancos y luego los pads cromáticos sin canal
+    function rank(T) { return T.group ? 0 : T.kind === 'drum' ? 1 : 2; }
+    out.sort(function (a, b) { return rank(a) - rank(b) || M.cmpId(a.first, b.first); });
+    return out;
+  };
+
+  /* Notas de un pad en todos los patrones (las de su pista de banco con su nota, o su pista cromática) */
+  M.padNotes = function (P, id) {
+    var pad = P.padById[id], k = M.padNote(Number(id.slice(1)) - 1), out = [];
+    P.patterns.forEach(function (pat) {
+      var l = pad && pad.chromatic ? (pat.clips[id] || []) : (pat.clips[id[0]] || []).filter(function (n) { return n.k === k; });
+      if (l.length) out.push({ pat: pat, notes: l });
+    });
+    return out;
+  };
+  /* Copiar un pad en otro: muestra y ajustes (también CHROMATIC y canal) y, si se pide, también su secuencia
+     (sus notas se duplican en el pad nuevo, en todos los patrones) */
+  M.copyPad = function (P, fromId, toId, withNotes) {
+    var a = P.padById[fromId]; if (!a || fromId === toId) return null;
+    var src = withNotes ? M.padNotes(P, fromId) : [];
+    var b = M.duplicatePad(P, fromId, toId); if (!b) return null;
+    b.chromatic = !!a.chromatic;
+    src.forEach(function (x) {
+      var pat = x.pat, copy = x.notes.map(function (n) { var c = { t: n.t, d: n.d, v: n.v, k: n.k }; if (n.x) c.x = n.x; if (n.b3) c.b3 = n.b3; return c; });
+      if (b.chromatic) pat.clips[toId] = (pat.clips[toId] || []).concat(copy);
+      else { var k = M.padNote(b.index); pat.clips[b.bank] = (pat.clips[b.bank] || []).concat(copy.map(function (n) { n.k = k; return n; })); }
+    });
+    M.tracks(P);
+    return b;
+  };
+  /* Mover (o intercambiar) un pad. withNotes (por defecto sí): sus notas van con él; si no, se quedan en el hueco de antes */
+  M.movePad = function (P, fromId, toId, exchange, withNotes) {
     var a = P.padById[fromId], b = P.padById[toId];
     if (!a || fromId === toId) return;
+    if (withNotes === false) {
+      function relabel0(pad, id) { delete P.padById[pad.id]; pad.id = id; pad.bank = id[0]; pad.index = Number(id.slice(1)) - 1; P.padById[id] = pad; }
+      if (b && !exchange) M.removePad(P, toId);
+      if (b && exchange) relabel0(b, '__tmp');
+      relabel0(a, toId);
+      if (b && exchange) relabel0(b, fromId);
+      P.pads.sort(function (x, y) { return M.cmpId(x.id, y.id); });
+      M.tracks(P);
+      return;
+    }
     function noteOf(id) { return M.padNote(Number(id.slice(1)) - 1); }
     function relabel(pad, id) { delete P.padById[pad.id]; pad.id = id; pad.bank = id[0]; pad.index = Number(id.slice(1)) - 1; P.padById[id] = pad; }
     // notas: se sacan las de los dos pads y se vuelven a poner cambiadas
@@ -245,13 +329,14 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'vinyl', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic'];
   M.toJSON = function (P) {
     return {
       app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
       warnings: P.warnings || [],
       pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
-      patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; })
+      patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; }),
+      groupOpts: P.groupOpts || {}
     };
   };
   M.saveZip = async function (P) {
@@ -276,6 +361,7 @@
       if (f) pad.data = await f.async('uint8array'); else { pad.bufErr = 'Falta ' + q.wav; P.warnings.push('Falta la muestra ' + q.wav + ' del pad ' + q.id); }
     }
     (j.patterns || []).forEach(function (q) { P.patterns.push({ id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }); });
+    P.groupOpts = j.groupOpts || {};
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);
     M.tracks(P);

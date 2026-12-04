@@ -526,8 +526,8 @@
         SPL.toast(on ? p.id + ' se toca cromático: tiene su propia pista (nota 60 = tono original)' : p.id + ' vuelve a su banco', 'ok');
       },
       loadFile: function (p) { pickAudio(p.id); },
-      movePad: function (p) { movePadDialog(p); },
-      duplicatePad: function (p) { duplicatePadDialog(p); },
+      copyMove: function (p) { copyMovePadDialog(p); },
+      groupSelect: function (p) { return groupSelect(P, p); },
       clearPad: function (p) {
         if (!confirm('¿Vaciar el pad ' + p.id + '? Sus notas se quedan en los patrones.')) return;
         M.clearPad(P, p); SPL.modified = true; fullRefresh();
@@ -547,37 +547,140 @@
       }
     });
   }
-  function movePadDialog(pad) {
-    var P = S.P, w = el('div');
-    var sel = el('select'), ex = el('input'); ex.type = 'checkbox'; ex.checked = true;
-    SPL.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (id === pad.id) continue; var o = el('option', null, id + (P.padById[id] ? ' · ' + (P.padById[id].name || 'con muestra') : ' · vacío')); o.value = id; sel.appendChild(o); } });
-    w.appendChild(row('Al pad', sel));
-    var l = el('label', 'chk'); l.appendChild(ex); l.appendChild(document.createTextNode(' Intercambiar si el destino tiene muestra (si no, se sustituye)')); w.appendChild(l);
-    w.appendChild(el('p', 'note', 'Como arrastrar un pad a otro en la SP: la muestra, sus ajustes y sus notas pasan al pad de destino.'));
-    modal('Mover ' + pad.id, w, [{ label: 'Cancelar' }, { label: 'Mover', cls: 'primary', onClick: function () {
-      var to = sel.value, tgt = P.padById[to];
-      if (tgt && !ex.checked && !confirm('El pad ' + to + ' tiene muestra y se sustituirá. ¿Seguir?')) return false;
-      M.movePad(P, pad.id, to, ex.checked); SPL.modified = true; S.padId = to; S.padBank = to[0]; fullRefresh();
-      SPL.dev.liveMove(P, pad.id, to, ex.checked);
-      SPL.toast(pad.id + ' → ' + to, 'ok');
-    } }]);
-  }
-  function duplicatePadDialog(pad) {
-    var P = S.P, w = el('div'), sel = el('select'), firstFree = null;
-    SPL.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (id === pad.id) continue; var has = P.padById[id]; if (!has && !firstFree) firstFree = id; var o = el('option', null, id + (has ? ' · ' + (has.name || 'con muestra') + ' (se sustituye)' : ' · vacío')); o.value = id; sel.appendChild(o); } });
+  /* Copiar o mover un pad (con o sin su secuencia) */
+  function copyMovePadDialog(pad, mode0) {
+    var P = S.P, w = el('div'), mode = mode0 || 'copy', firstFree = null;
+    var seg = el('div', 'seg cm-mode'), bC = el('button', 'small', '⧉ Copiar'), bM = el('button', 'small', '⇄ Mover');
+    seg.appendChild(bC); seg.appendChild(bM); w.appendChild(row('Acción', seg));
+    var sel = el('select', 'cm-dest');
+    SPL.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (id === pad.id) continue; var has = P.padById[id] && M.hasSound(P.padById[id]); if (!has && !firstFree) firstFree = id; var o = el('option', null, id + (has ? ' · ' + (P.padById[id].name || 'con muestra') : ' · vacío')); o.value = id; sel.appendChild(o); } });
     if (firstFree) sel.value = firstFree;
-    w.appendChild(row('Copiar en', sel));
-    w.appendChild(el('p', 'note', 'Se copian la muestra y sus ajustes (las notas de los patrones no).' + (SPL.dev.liveTarget(P) ? ' También en la SP.' : '')));
-    modal('Duplicar ' + pad.id, w, [{ label: 'Cancelar' }, { label: 'Duplicar', cls: 'primary', onClick: function () {
-      var to = sel.value;
-      if (P.padById[to] && !confirm('El pad ' + to + ' tiene muestra y se sustituirá. ¿Seguir?')) return false;
-      var np = M.duplicatePad(P, pad.id, to); if (!np) return;
-      SPL.audio.preparePad(P, np).then(function () { fullRefresh(); });
+    w.appendChild(row('Al pad', sel));
+    var src = M.padNotes(P, pad.id), nn = src.reduce(function (a, x) { return a + x.notes.length; }, 0);
+    var sq = el('input', 'cm-seq'); sq.type = 'checkbox';
+    var lq = el('label', 'chk'), lqt = el('span'); lq.appendChild(sq); lq.appendChild(lqt);
+    if (nn) w.appendChild(lq);
+    var ex = el('input', 'cm-ex'); ex.type = 'checkbox'; ex.checked = true;
+    var lx = el('label', 'chk'); lx.appendChild(ex); lx.appendChild(document.createTextNode(' Intercambiar con el pad de destino (si no, se sustituye)'));
+    w.appendChild(lx);
+    var note = el('p', 'note'); w.appendChild(note);
+    var seqSet = { copy: false, move: true };
+    sq.onchange = function () { seqSet[mode] = sq.checked; upd(); };
+    function upd() {
+      bC.classList.toggle('on', mode === 'copy'); bM.classList.toggle('on', mode === 'move');
+      var tgt = P.padById[sel.value] && M.hasSound(P.padById[sel.value]);
+      sq.checked = seqSet[mode];
+      lqt.textContent = (mode === 'copy' ? ' Duplicar también su secuencia' : ' Mover también su secuencia') + ' (' + nn + ' nota' + (nn === 1 ? '' : 's') + ' en ' + src.length + ' patrón' + (src.length === 1 ? '' : 'es') + ')';
+      lx.style.display = mode === 'move' && tgt ? '' : 'none';
+      note.textContent = (mode === 'copy'
+        ? 'Se copian la muestra y sus ajustes' + (nn ? (sq.checked ? ', y sus notas se duplican en el pad nuevo.' : '; las notas se quedan solo en ' + pad.id + '.') : '.')
+        : 'La muestra y sus ajustes pasan al pad de destino' + (nn ? (sq.checked ? ', con sus notas.' : '; sus notas se quedan en ' + pad.id + ' (sonarán vacías).') : '.'))
+        + (tgt && !(mode === 'move' && ex.checked) ? ' El pad ' + sel.value + ' tiene muestra y se sustituirá.' : '')
+        + (SPL.dev.liveTarget(P) ? ' También en la SP (los patrones, con «Guardar patrones en la SP»).' : '');
+      ok.textContent = mode === 'copy' ? 'Copiar' : 'Mover';
+    }
+    bC.onclick = function () { mode = 'copy'; upd(); }; bM.onclick = function () { mode = 'move'; upd(); };
+    sel.onchange = upd; ex.onchange = upd;
+    modal('Copiar o mover ' + pad.id, w, [{ label: 'Cancelar' }, { label: 'Copiar', cls: 'primary', id: 'cm-ok', onClick: function () {
+      var to = sel.value, from = pad.id, withSeq = !!(nn && sq.checked);
+      if (mode === 'copy') {
+        var np = M.copyPad(P, from, to, withSeq); if (!np) return;
+        SPL.audio.preparePad(P, np).then(function () { fullRefresh(); });
+        SPL.dev.liveDuplicate(P, from, to);
+        SPL.toast(from + ' copiado en ' + to + (withSeq ? ' (con su secuencia)' : ''), 'ok');
+      } else {
+        var exch = !!(ex.checked && P.padById[to] && M.hasSound(P.padById[to]));
+        M.movePad(P, from, to, exch, withSeq);
+        SPL.dev.liveMove(P, from, to, exch);
+        SPL.toast(from + ' → ' + to + (withSeq ? ' (con su secuencia)' : ''), 'ok');
+      }
       SPL.modified = true; S.padId = to; S.padBank = to[0]; fullRefresh();
-      SPL.dev.liveDuplicate(P, pad.id, to);
-      SPL.toast(pad.id + ' duplicado en ' + to, 'ok');
     } }]);
+    var ok = $('cm-ok');
+    upd();
   }
+  U.copyMovePadDialog = copyMovePadDialog;
+
+  /* Canal de Ableton de un pad: '' (sin canal) o un nombre; «Otro…» pregunta el nombre */
+  function groupSelect(P, pad, onSet) {
+    var sel = el('select', 'grp-sel');
+    function fill() {
+      sel.innerHTML = '';
+      var o0 = el('option', null, 'Sin canal (Banco ' + pad.bank + ')'); o0.value = ''; sel.appendChild(o0);
+      M.groupNames(P).forEach(function (g) { var o = el('option', null, g); o.value = g; sel.appendChild(o); });
+      var oo = el('option', null, 'Otro…'); oo.value = '__other'; sel.appendChild(oo);
+      sel.value = pad.group || '';
+    }
+    fill();
+    sel.onchange = async function () {
+      var v = sel.value;
+      if (v === '__other') { v = M.cleanGroup(await U.ask('Nombre del canal (por ejemplo «Guitarras», «Voces»)', '') || ''); if (!v) { sel.value = pad.group || ''; return; } }
+      pad.group = v; fill(); SPL.modified = true; refreshTitle(); if (onSet) onSet(v);
+    };
+    sel.refill = fill;
+    return sel;
+  }
+
+  /* Todos los pads: nombre y canal de Ableton; vista previa de las pistas de Live */
+  function channelsDialog() {
+    var P = S.P; if (!P) return;
+    var w = el('div', 'chan-dlg'), pads = P.pads.filter(M.hasSound).slice().sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    if (!pads.length) { SPL.toast('No hay pads con muestra', 'warn'); return; }
+    w.appendChild(el('p', 'note', 'Agrupa los pads en canales: al exportar a Ableton, cada canal es una pista con sus sonidos y sus notas (por ejemplo Baterías en un Drum Rack, el bajo cromático en su Sampler). Los pads sin canal siguen en una pista por banco.'));
+    var bank = el('select', 'chan-bank'), banks = [];
+    pads.forEach(function (p) { if (banks.indexOf(p.bank) < 0) banks.push(p.bank); });
+    var oa = el('option', null, 'Todos los bancos'); oa.value = ''; bank.appendChild(oa);
+    banks.forEach(function (b) { var o = el('option', null, 'Banco ' + b); o.value = b; bank.appendChild(o); });
+    bank.value = banks.indexOf(S.padBank) >= 0 ? S.padBank : '';
+    w.appendChild(row('Ver', bank));
+    var tbl = el('div', 'chan-list'); w.appendChild(tbl);
+    var opts = el('div', 'chan-opts'); w.appendChild(opts);
+    var prev = el('div', 'chan-prev'); w.appendChild(prev);
+    var sels = [];
+    function list() {
+      tbl.innerHTML = ''; sels = [];
+      pads.filter(function (p) { return !bank.value || p.bank === bank.value; }).forEach(function (p) {
+        var r = el('div', 'chan-row');
+        r.appendChild(el('b', null, p.id));
+        var nm = el('input', 'chan-name'); nm.type = 'text'; nm.maxLength = 23; nm.value = p.name || ''; nm.placeholder = 'Nombre';
+        nm.onchange = function () { p.name = nm.value.replace(/[^\x20-\x7eÀ-ſ]/g, '').slice(0, 23); nm.value = p.name; SPL.modified = true; refreshTitle(); SPL.dev.livePad(P, p, 'name'); M.tracks(P); preview(); };
+        r.appendChild(nm);
+        var gs = groupSelect(P, p, function () { sels.forEach(function (s) { s.refill(); }); preview(); });
+        sels.push(gs); r.appendChild(gs);
+        if (p.chromatic) r.appendChild(el('small', 'chan-tag', 'cromático'));
+        tbl.appendChild(r);
+      });
+    }
+    function preview() {
+      opts.innerHTML = '';
+      var used = [];
+      P.pads.forEach(function (p) { var g = M.cleanGroup(p.group); if (g && M.hasSound(p) && used.indexOf(g) < 0) used.push(g); });
+      P.groupOpts = P.groupOpts || {};
+      used.forEach(function (g) {
+        var n = P.pads.filter(function (p) { return M.hasSound(p) && !p.chromatic && M.cleanGroup(p.group) === g; }).length;
+        if (n < 2) return;
+        var cb = el('input'); cb.type = 'checkbox'; cb.checked = !!(P.groupOpts[g] && P.groupOpts[g].split);
+        var l = el('label', 'chk'); l.appendChild(cb); l.appendChild(document.createTextNode(' «' + g + '»: una pista por pad (cada golpe con su propio clip MIDI)'));
+        cb.onchange = function () { P.groupOpts[g] = { split: cb.checked }; SPL.modified = true; preview(); };
+        opts.appendChild(l);
+      });
+      prev.innerHTML = '';
+      prev.appendChild(el('b', null, 'Pistas en Ableton:'));
+      var ul = el('ul');
+      M.liveTracks(P).forEach(function (T) {
+        var what = T.kind === 'chrom' ? 'Sampler · ' + T.pads[0].id + ' cromático (nota 60 = tono original)'
+          : 'Drum Rack · ' + T.pads.map(function (p) { return p.id + (T.group ? '→' + liveNote(T.noteOf(p)) : ''); }).join(', ');
+        ul.appendChild(el('li', null, T.name + ' — ' + what));
+      });
+      prev.appendChild(ul);
+    }
+    bank.onchange = list;
+    list(); preview();
+    modal('Canales y nombres', w, [{ label: 'Hecho', cls: 'primary', onClick: function () { M.tracks(P); fullRefresh(); } }], 'wide');
+  }
+  U.channelsDialog = channelsDialog;
+  function liveNote(n) { return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12] + (Math.floor(n / 12) - 2); }
+
   async function sendToSp(pad) {
     if (!confirm('Se sustituirá el pad ' + pad.id + ' del proyecto abierto en la SP-404MK2 por esta muestra y sus ajustes. ¿Seguir?')) return;
     try {
@@ -935,6 +1038,7 @@
         it('Cargar una carpeta de audios', '🗂', function () { if (S.P) pickFolder(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Desde el pad elegido', function () { return !!S.P && canFolder(); }),
         it('MIDI desde la SP-404MK2', '🎹', midiDialog)],
       exportar: [it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
+        it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },

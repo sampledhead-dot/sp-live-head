@@ -163,30 +163,37 @@
       var drum = node.getElementsByTagName('DrumGroupDevice')[0];
       var ms = node.getElementsByTagName('MultiSampler')[0];
       var T = { idx: P.tracks.length, node: node, name: name, color: color, css: colorFor(color), slotList: slotList, kind: null, bank: null, padId: null };
+      // canal (SP Live Head): «Baterías», «Bajo · A04 …»; sin canal: «Banco A», «A04 … (cromático)»
+      var gm = /^(.+?) · /.exec(name);
+      T.group = /^Banco\s+[A-J]$/i.test(name) ? '' : (gm ? gm[1] : (drum ? name : ''));
+      T.noteMap = {};
       if (drum) {
         T.kind = 'drum';
-        var mb = /Banco\s+([A-J])/i.exec(name);
+        var mb = /^Banco\s+([A-J])$/i.exec(name);
         T.bank = mb ? mb[1].toUpperCase() : null;
+        T.split = !!gm;
         kids(sub(drum, 'Branches'), 'DrumBranch').forEach(function (br) {
           var simp = br.getElementsByTagName('OriginalSimpler')[0];
           if (!simp) { P.warnings.push('Un pad de «' + name + '» no usa Simpler: se conserva sin editar.'); return; }
           var note = 128 - Number(val(br, 'BranchInfo/ReceivingNote'));
-          var pi = A.padIndexFromNote(note);
-          if (pi < 0) { P.warnings.push('Un pad de «' + name + '» está fuera de la rejilla de 16 pads (nota ' + note + ').'); return; }
           var bname = val(br, 'Name/EffectiveName') || '';
           var m = /^([A-J])(\d{1,2})\s*(.*)$/.exec(bname);
+          var pi = (T.group && m && Number(m[2]) >= 1 && Number(m[2]) <= 16) ? Number(m[2]) - 1 : A.padIndexFromNote(note);
+          if (pi < 0) { P.warnings.push('Un pad de «' + name + '» está fuera de la rejilla de 16 pads (nota ' + note + ').'); return; }
           var bank = (m ? m[1] : T.bank) || 'A';
           if (!T.bank) T.bank = bank;
           var id = SPL.padLabel(bank, pi);
+          T.noteMap[note] = id;
           var md = readMode(simp);
           var pad = P.padById[id] || newPad(P, id, bank, pi);
           pad.name = (m ? m[3] : bname) || id;
           pad.simpler = simp; pad.branch = br; pad.sample = readSample(simp);
           pad.gate = md.gate; pad.loop = md.loop; pad.reverse = md.reverse;
+          pad.group = T.group || '';
         });
       } else if (ms) {
         T.kind = 'chrom';
-        var mm = /^([A-J])(\d{1,2})\s*(.*)$/.exec(name);
+        var mm = /^([A-J])(\d{1,2})\s*(.*)$/.exec(gm ? name.slice(gm[0].length) : name);
         if (!mm) { P.warnings.push('La pista «' + name + '» (Sampler) no tiene nombre de pad SP: se conserva sin editar.'); return; }
         var pidx = Number(mm[2]) - 1;
         if (pidx < 0 || pidx > 15) { P.warnings.push('La pista «' + name + '» tiene un pad fuera de 1–16.'); return; }
@@ -199,6 +206,7 @@
         if (!cpad.sample) cpad.sample = readSample(ms);
         if (!cpad.simpler) { cpad.gate = md2.gate; cpad.loop = md2.loop; cpad.reverse = md2.reverse; }
         cpad.chromatic = true;
+        cpad.group = T.group || '';
       } else {
         P.warnings.push('La pista «' + name + '» no es un Drum Rack ni un Sampler: se conserva sin editar.');
         return;

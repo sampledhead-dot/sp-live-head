@@ -96,6 +96,23 @@
   }
   L.latchToNotes = latchToNotes;
 
+  /* Notas de una pista de Live (M.liveTracks) en un patrón: las de cada pad, con su enganche resuelto y
+     pasadas a la nota del pad en el Drum Rack del canal (o tal cual, en la pista cromática) */
+  L.trackNotes = function (P, T, pat) {
+    if (T.kind === 'chrom') { var c = T.pads[0]; return latchToNotes(P, { kind: 'chrom', padId: c.id }, pat.clips[c.id] || [], pat.beats); }
+    var out = [];
+    T.pads.forEach(function (p) {
+      var k = M.padNote(p.index), to = T.noteOf(p);
+      var mine = (pat.clips[p.bank] || []).filter(function (n) { return n.k === k; });
+      latchToNotes(P, { kind: 'drum', bank: p.bank }, mine, pat.beats).forEach(function (n) { out.push({ t: n.t, d: n.d, v: n.v, k: to }); });
+    });
+    if (T.bank) (pat.clips[T.bank] || []).forEach(function (n) {     // «Banco X»: también las notas de pads sin muestra, tal cual
+      var i = M.padIndexFromNote(n.k), q = i >= 0 && P.padById[M.padLabel(T.bank, i)];
+      if (!(q && M.hasSound(q))) out.push({ t: n.t, d: n.d, v: n.v, k: n.k });
+    });
+    return out;
+  };
+
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
   L.exportZip = async function (P, opts) {
     opts = opts || {};
@@ -116,18 +133,20 @@
     var nsc = Math.max(pat.length, 2), spec = [], used = {};
     pads.forEach(function (p) { var nm = p.wav || (p.id + '.wav'); if (used[nm]) nm = p.id + '_' + Object.keys(used).length + '.wav'; used[nm] = p; p.wav = nm; });
 
-    P.tracks.forEach(function (T, ti) {
+    // pistas de Live: por canal (pad.group) o, sin canal, por banco; los cromáticos, una pista Sampler cada uno
+    var LT = M.liveTracks(P);
+    LT.forEach(function (T, ti) {
       var color = COLORS[ti % COLORS.length], tr, nm;
       if (T.kind === 'drum') {
         tr = clone(tDrum);
         var dev = desc(tr, 'DrumGroupDevice'), brs = sub(dev, 'Branches');
         kids(brs).forEach(function (c) { brs.removeChild(c); });
-        pads.filter(function (p) { return p.bank === T.bank && !p.chromatic; }).forEach(function (p, k) {
+        T.pads.forEach(function (p, k) {
           var br = clone(brTpl);
           br.setAttribute('Id', String(k));
           var bn = p.id + ' ' + String(p.name || '').replace(/"/g, '').trim().slice(0, 24);
           setv(br, 'Name/EffectiveName', bn); setv(br, 'Name/UserName', bn);
-          setv(br, 'BranchInfo/ReceivingNote', 128 - M.padNote(p.index));
+          setv(br, 'BranchInfo/ReceivingNote', 128 - T.noteOf(p));
           trySet(br, 'BranchInfo/ChokeGroup', clamp(p.mute | 0, 0, 16));
           setSample(br, p);
           var sim = desc(br, 'OriginalSimpler');
@@ -143,9 +162,9 @@
           setv(br, 'Color', color);
           brs.appendChild(br);
         });
-        nm = 'Banco ' + T.bank;
+        nm = T.name;
       } else {
-        var p = P.padById[T.padId];
+        var p = T.pads[0];
         tr = clone(tSamp);
         var ms = desc(tr, 'MultiSampler');
         var part = setSample(ms, p);
@@ -154,7 +173,7 @@
         setTone(ms, p);
         if (p.reverse) setv(ms, 'Player/Reverse/Manual', 'true');
         if (p.loop) setv(ms, 'Player/LoopModulators/LoopOn/Manual', 'true');
-        nm = p.id + ' ' + String(p.name || '').replace(/"/g, '').trim().slice(0, 24) + ' (cromático)';
+        nm = T.name;
       }
       setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', color);
       spec.push({ T: T, tr: tr });
@@ -167,9 +186,9 @@
       var sl = sub(tr, 'DeviceChain/MainSequencer/ClipSlotList');
       kids(sl).forEach(function (c) { sl.removeChild(c); });
       pat.forEach(function (p, si) {
-        var Lb = p.beats, notes = clean(latchToNotes(P, T, p.clips[T.idx] || [], Lb), Lb);
+        var Lb = p.beats, notes = clean(L.trackNotes(P, T, p), Lb);
         if (T.kind === 'chrom') {
-          var pd = P.padById[T.padId];
+          var pd = T.pads[0];
           if (!pd.gate && !pd.loop) {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)
             var sec = (pd.end - pd.start) / pd.sr;
             notes = notes.map(function (n) { var d = sec * p.bpm / 60 / Math.pow(2, (n.k - 60 + pd.pitch + pd.fine / 100) / 12); return { t: n.t, d: Math.max(0.01, Math.min(d, Lb - n.t)), v: n.v, k: n.k }; });
@@ -254,6 +273,7 @@
       pad.end = clamp(Math.round((op.sample.end + 1) * ratio), pad.start + 1, pad.frames);
       pad.loopTop = pad.start;
       pad.gate = !!op.gate; pad.loop = !!op.loop; pad.reverse = op.reverse; pad.chromatic = !!op.chromatic;
+      if (op.group) pad.group = op.group;
       var dev = op.simpler || op.chromNode;
       if (dev) {
         var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);
@@ -269,14 +289,20 @@
     O.patterns.forEach(function (op) {
       var pat = { id: op.id, bpm: op.bpm, tsNum: op.tsNum, tsDen: op.tsDen, beats: op.beats, clips: {} };
       O.tracks.forEach(function (T) {
-        var key = T.kind === 'chrom' ? T.padId : T.bank;
         var list = op.clips[T.idx] || [];
-        if (list.length && key) pat.clips[key] = (pat.clips[key] || []).concat(list.map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }));
+        if (T.kind === 'chrom') { if (list.length && T.padId) pat.clips[T.padId] = (pat.clips[T.padId] || []).concat(list.map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; })); return; }
+        list.forEach(function (n) {
+          var id = T.noteMap && T.noteMap[n.k], pad = id && P.padById[id];
+          if (pad) { pat.clips[pad.bank] = pat.clips[pad.bank] || []; pat.clips[pad.bank].push({ t: n.t, d: n.d, v: n.v, k: M.padNote(pad.index) }); }
+          else if (!T.group && T.bank) { pat.clips[T.bank] = pat.clips[T.bank] || []; pat.clips[T.bank].push({ t: n.t, d: n.d, v: n.v, k: n.k }); }
+        });
       });
       P.patterns.push(pat);
     });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    P.groupOpts = {};
+    O.tracks.forEach(function (T) { if (T.group && T.split) P.groupOpts[T.group] = { split: true }; });
     M.tracks(P);
     return P;
   };

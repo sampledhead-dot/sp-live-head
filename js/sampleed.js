@@ -28,6 +28,7 @@
     var nm = el('input', 'ed-name'); nm.type = 'text'; nm.maxLength = 23; nm.value = pad.name || ''; nm.placeholder = 'Nombre';
     nm.onchange = function () { pad.name = nm.value.replace(/[^\x20-\x7eÀ-ſ]/g, '').slice(0, 23); h.changed(pad, 'name'); };
     head.appendChild(el('b', 'ed-id', pad.id)); head.appendChild(nm);
+    if (h.groupSelect) { var gs = h.groupSelect(pad); gs.title = 'Canal de Ableton: los pads del mismo canal van a la misma pista al exportar'; head.appendChild(gs); }
     var info = el('small', 'ed-info'); head.appendChild(info);
     box.appendChild(head);
     if (pad.bufErr) box.appendChild(el('p', 'hint err', pad.bufErr));
@@ -176,8 +177,7 @@
     });
     var ub = op('↶ Deshacer', 'Deshace recortar, normalizar o cargar', async function () { if (E.undo(pad)) { await SPL.audio.preparePad(P, pad); h.changed(pad, 'data', 'undo'); E.render(box, P, pad, h); } });
     ub.disabled = !E.canUndo(pad);
-    op('⇄ Mover…', 'Mover o intercambiar este pad con otro (también sus notas)', function () { h.movePad(pad); });
-    if (h.duplicatePad) op('⧉ Duplicar…', 'Copiar la muestra y sus ajustes en otro pad', function () { h.duplicatePad(pad); });
+    op('⧉ Copiar / mover…', 'Copiar o mover este pad a otro (con o sin su secuencia)', function () { h.copyMove(pad); });
     op('🗑 Borrar', 'Vaciar el pad (sus notas se quedan en los patrones)', function () { h.clearPad(pad); }, 'danger');
     box.appendChild(ops);
     if (h.extra) h.extra(box, pad);

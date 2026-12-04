@@ -250,3 +250,19 @@ pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radiu
 .pad.keytile { background: var(--panel2); border-color: #5a4a3a; }
 .pad.keytile.base { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .pad.keytile .kbig { font-size: 20px; font-weight: 800; color: var(--accent-hi); line-height: 1.1; }
+/* canales de Ableton y nombres (26.12.15) */
+.ed-head .grp-sel { max-width: 150px; font-size: 12px; }
+.chan-dlg .chan-list { display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow: auto; margin: 6px 0; }
+.chan-row { display: grid; grid-template-columns: 36px 1fr 130px auto; gap: 6px; align-items: center; }
+.chan-row .chan-name { min-width: 0; }
+.chan-row select { min-width: 0; font-size: 12px; }
+.chan-tag { color: var(--muted, #999); font-size: 11px; }
+.chan-opts { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.chan-prev { font-size: 12px; border-top: 1px solid rgba(128,128,128,.3); padding-top: 6px; }
+.chan-prev ul { margin: 4px 0 0 16px; padding: 0; }
+.cm-mode { max-width: 240px; }
+@media (max-width: 600px) {
+  .chan-row { grid-template-columns: 34px 1fr 110px; }
+  .chan-row .chan-tag { grid-column: 2 / 4; }
+  .ed-head .grp-sel { max-width: 120px; }
+}
