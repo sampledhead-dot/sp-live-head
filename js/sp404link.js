@@ -215,13 +215,17 @@
     this.queue = Promise.resolve(); this.busy = 0; this.lastSent = Date.now(); this.onLost = null; this.state = {};
     t.onData = function (b) { self.dec.push(b); var m; while ((m = self.dec.next())) self._in(m); };
     t.onClose = function (why) { self._lost(why || 'Conexión cerrada'); };
-    this.glitches = 0; this.glitchAt = 0;
+    this.glitches = 0; this.glitchAt = 0; this.lastRx = 0; this.readFails = 0;
+    // Web Serial (Mac/Windows): la SP manda 128 KB seguidos al leer a lo grande y el Mac pierde paquetes enteros (informes del 04-12).
+    // Allí se lee en trozos de un solo mensaje (y más pequeños si aun así se pierden); en el móvil (USB directo) a lo grande.
+    this.readStep = t.kind === 'Web Serial' ? CHUNK : BULK_READ;
     t.onGlitch = function (why) {               // aviso de la línea (Break…): la conexión sigue; lo que llegaba a medias se descarta
       self.glitches++; self.glitchAt = Date.now(); self.dec = new Decoder(); self.log('USB: ' + why + ' (la conexión sigue)');
       if (self.onGlitch) self.onGlitch(why);
     };
   }
   Device.prototype._in = function (m) {
+    this.lastRx = Date.now();
     if (m.ch === CH_CTRL && m.p[0] === 0x32 && m.p.length >= 5) {        // error de la SP (llega aparte)
       var code = rd32(m.p, 1) | 0; this.lastError = { code: code, text: errText(code), at: Date.now() }; this.log('SP error ' + code + ' ' + errText(code));
     }
@@ -319,11 +323,11 @@
       done += expected; if (prog) prog(done, data.length);
     }
   };
-  Device.prototype.fread = async function (h, count) {
+  Device.prototype.fread = async function (h, count, ms) {
     var self = this, parts = [], got = 0, flags = count > CHUNK ? 0x20 : 0;
     var all = new Promise(function (res, rej) {
       var w = { match: function (m) { if (m.ch !== CH_FILE || m.short) return false; var r = parseFile(m.p); if (!r) return false; if (r.status) { if (r.result === -1) { w.err = true; return true; } return true; } parts.push(r.data); got += r.data.length; return r.last || got >= count; }, res: res, rej: rej };
-      var arm = function () { clearTimeout(w.timer); w.timer = setTimeout(function () { var i = self.waiters.indexOf(w); if (i >= 0) self.waiters.splice(i, 1); self.dec.reset(); self.log('USB: lectura sin respuesta; se descarta lo recibido a medias'); rej(new Error('La SP no responde (leer)')); }, 5000); };
+      var arm = function () { clearTimeout(w.timer); w.timer = setTimeout(function () { var i = self.waiters.indexOf(w); if (i >= 0) self.waiters.splice(i, 1); self.dec.reset(); self.log('USB: lectura sin respuesta; se descarta lo recibido a medias'); rej(new Error('La SP no responde (leer)')); }, ms || 5000); };
       var m0 = w.match; w.match = function (m) { var r = m0(m); if (!r && m.ch === CH_FILE) arm(); return r; }; arm();
       self.waiters.push(w);
     });
@@ -333,13 +337,42 @@
     if (out.length !== count) { this.dec.reset(); this.log('USB: lectura incompleta (' + out.length + ' de ' + count + ' bytes); se repite'); throw new Error('Lectura incompleta por USB (' + out.length + ' de ' + count + ' bytes)'); }
     return out;
   };
+  var STEPS = [BULK_READ, CHUNK, 0x1000, 0x400];
+  /* Espera a que la línea se calle (lo que llegue tarde de una lectura fallida no debe colarse en la siguiente) y vacía el decodificador */
+  Device.prototype.drain = async function () {
+    var t0 = Date.now(); while (Date.now() - this.lastRx < 300 && Date.now() - t0 < 3000) await new Promise(function (r) { setTimeout(r, 100); });
+    this.dec.reset();
+  };
+  /* Lee un archivo entero. Cada parte se pide en su posición exacta (fseek) y se comprueba: si llega corta, desordenada o no llega,
+     se repite SOLO esa parte con trozos más pequeños (hasta 6 veces); nunca se devuelve un archivo corto. */
   Device.prototype.readFile = function (path, prog) {
     var self = this;
     return this.op(async function () {
       var st = await self.stat(path); if (!st) throw new Error('No existe ' + path);
-      var h = await self.fopen(path, 0), out = new Uint8Array(st.size), off = 0;
+      var h = await self.fopen(path, 0), out = new Uint8Array(st.size), off = 0, serial = self.t.kind === 'Web Serial';
       try {
-        while (off < st.size) { var part = await self.fread(h, Math.min(BULK_READ, st.size - off)); if (!part.length) break; out.set(part.subarray(0, st.size - off), off); off += part.length; if (prog) prog(off, st.size); }
+        while (off < st.size) {
+          var part = null, err = null;
+          for (var k = 0; k < 6 && !part; k++) {
+            var n = Math.min(self.readStep, st.size - off);
+            try {
+              if (k > 0) await self.fseek(h, off);
+              var sk = self.dec.skipped;
+              part = await self.fread(h, n, serial ? 2500 : 5000);
+              if (self.dec.skipped !== sk) { part = null; throw new Error('Datos desordenados por USB'); }
+            } catch (e) {
+              if (self.closed || e.cancelled) throw e;
+              err = e; part = null; self.readFails++;
+              var si = STEPS.indexOf(self.readStep); if (si >= 0 && si < STEPS.length - 1) self.readStep = STEPS[si + 1];
+              self.log('USB: parte de ' + path.split('/').pop() + ' en ' + off + ' repetida (' + (e.message || e) + '); trozos de ' + self.readStep + ' B');
+              if (self.onReadRetry) self.onReadRetry(path, off, e, self.readStep);
+              await self.drain();
+            }
+          }
+          if (!part) throw err;
+          if (!part.length) break;
+          out.set(part.subarray(0, st.size - off), off); off += part.length; if (prog) prog(off, st.size);
+        }
       } finally { await self.fclose(h).catch(function () { }); }
       if (off !== st.size) throw new Error('Lectura incompleta por USB: ' + path + ' (' + off + ' de ' + st.size + ' bytes)');
       return out;

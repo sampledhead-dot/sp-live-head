@@ -147,7 +147,13 @@
       if (op === 0x04) {
         var hh = this.handles[first.i], fl = this.fs[hh.path], want = second.u, part = fl.slice(hh.pos, hh.pos + want); hh.pos += part.length;
         if (!part.length) return data(first.i, new Uint8Array(0), true);
-        for (var q = 0; q < part.length; q += 0x5000) data(first.i, part.slice(q, q + 0x5000), q + 0x5000 >= part.length);
+        for (var q = 0; q < part.length; q += 0x5000) {
+          var pl = part.slice(q, q + 0x5000);
+          // como el Mac (informes del 04-12): se pierden mensajes enteros cuando la SP manda varios seguidos (lossEvery);
+          // con lossSingle también los sueltos de lossMin bytes o más
+          if (this.lossEvery && pl.length >= (this.lossMin || 0) && (part.length > 0x5000 || this.lossSingle) && (this.fmsg = (this.fmsg || 0) + 1) % this.lossEvery === 0) { this.lost = (this.lost || 0) + 1; continue; }
+          data(first.i, pl, q + 0x5000 >= part.length);
+        }
         return;
       }
       if (op === 0x0C) { var dir = path(), ch = this.children(dir), names = ['.', '..'].concat(Object.keys(ch).sort()); var dh = this.nextH++; this.dirH[dh] = { list: names.map(function (n) { return [n, n === '.' || n === '..' || ch[n]]; }), i: 0 }; return st(dh, 8); }

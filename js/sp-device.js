@@ -27,6 +27,7 @@
     V.d = d; V.kind = d.kind || '';
     d.onLost = function (why) { SPL.toast('SP-404MK2: ' + why, 'warn'); V.d = null; changed(); };
     d.onGlitch = function (why) { SPL.step('SP: aviso en la línea USB (' + why + '); la conexión sigue'); };
+    d.onReadRetry = function (path, off, e, step) { SPL.step('SP: se repite una parte de ' + path.split('/').pop() + ' (' + (e.message || e) + '); ahora en trozos de ' + Math.round(step / 1024) + ' KB'); };
     function onSt(st, pushed) {
       if (V.restoring) { V.st = st; return; }
       var old = V.st; V.st = st; follow(st, pushed);
