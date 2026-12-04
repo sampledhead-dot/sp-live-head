@@ -214,7 +214,7 @@
     return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x02; }, 3000, 'nombre del pad'); });
   };
   /* Ajustes de pad (set parameter 01 id): los mismos que edita la app oficial */
-  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78, attack: 0x7C, hold: 0x7D, release: 0x7E };   // 0x66 + palabra (22–24 = envolvente AHR)   // con Vinyl el tono va en speed (0x76, Time Stretch)
+  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78, bus: 0x7A, attack: 0x7C, hold: 0x7D, release: 0x7E };   // 0x66 + palabra (22–24 = envolvente AHR)   // con Vinyl el tono va en speed (0x76, Time Stretch)
   D.setPadParams = function (pad, prm) {
     var self = this, P = S4.PARAM;
     return this.op(async function () {

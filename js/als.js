@@ -157,6 +157,7 @@
     // ---- pistas ----
     tr.forEach(function (node, ti) {
       var name = val(node, 'Name/EffectiveName') || ('Pista ' + (ti + 1));
+      if (node.tagName === 'ReturnTrack' && /^BUS [12]$/.test(name)) return;    // buses de efectos exportados por la app
       if (node.tagName !== 'MidiTrack') { P.warnings.push('Pista «' + name + '» (' + node.tagName + ') no se edita: se conserva tal cual.'); return; }
       var color = val(node, 'Color');
       var slotList = sub(node, 'DeviceChain/MainSequencer/ClipSlotList');
@@ -164,6 +165,10 @@
       var ms = node.getElementsByTagName('MultiSampler')[0];
       var T = { idx: P.tracks.length, node: node, name: name, color: color, css: colorFor(color), slotList: slotList, kind: null, bank: null, padId: null };
       // canal (SP Live Head): «Baterías», «Bajo · A04 …»; sin canal: «Banco A», «A04 … (cromático)»
+      // bus de efectos de la SP (exportado con buses): «Banco A · BUS 1», «Baterías · DRY»…
+      var bm = / · (DRY|BUS 1|BUS 2)$/.exec(name);
+      T.bus = bm ? ['DRY', 'BUS 1', 'BUS 2'].indexOf(bm[1]) : null;
+      if (bm) name = name.slice(0, bm.index);
       var gm = /^(.+?) · /.exec(name);
       T.group = /^Banco\s+[A-J]$/i.test(name) ? '' : (gm ? gm[1] : (drum ? name : ''));
       T.noteMap = {};
@@ -190,6 +195,7 @@
           pad.simpler = simp; pad.branch = br; pad.sample = readSample(simp);
           pad.gate = md.gate; pad.loop = md.loop; pad.reverse = md.reverse;
           pad.group = T.group || '';
+          if (T.bus != null) pad.bus = T.bus;
         });
       } else if (ms) {
         T.kind = 'chrom';
@@ -207,6 +213,7 @@
         if (!cpad.simpler) { cpad.gate = md2.gate; cpad.loop = md2.loop; cpad.reverse = md2.reverse; }
         cpad.chromatic = true;
         cpad.group = T.group || '';
+        if (T.bus != null) cpad.bus = T.bus;
       } else {
         P.warnings.push('La pista «' + name + '» no es un Drum Rack ni un Sampler: se conserva sin editar.');
         return;

@@ -40,14 +40,17 @@
     var pm = w[15] >>> 0; pad.reverse = pm === 1 || pm === 3; pad.pingpong = pm === 2 || pm === 3;
     var a = w[22] >>> 0, h = w[23] >>> 0, r = w[24] >>> 0;
     pad.attack = a <= 127 ? a : 0; pad.hold = h >= 1 && h <= 100 ? h : 100; pad.release = r <= 127 ? r : 0;
+    var bu = w[20] >>> 0; pad.bus = bu <= 2 ? bu : 1;          // BUS FX Assign: 0 DRY, 1 BUS 1, 2 BUS 2 (PROJECT_09_fx del usuario)
     return pad;
   };
+  M.BUS_NAMES = ['DRY', 'BUS 1', 'BUS 2'];
+  M.busOf = function (pad) { var b = pad && pad.bus; return b === 0 || b === 2 ? b : 1; };
   M.playMode = function (pad) { return (pad.reverse ? 1 : 0) + (pad.pingpong ? 2 : 0); };
   M.envSec = function (v) { return SPL.clamp(v | 0, 0, 127) / 127 * M.ENV_SEC; };
   M.newPad = function (P, id) {
     var bank = id[0], index = Number(id.slice(1)) - 1;
     var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
-      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, pingpong: false, attack: 0, hold: 100, release: 0, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, pingpong: false, attack: 0, hold: 100, release: 0, bus: 1, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
       buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -204,7 +207,8 @@
   /* Pistas de Live: [{ name, kind: 'drum' | 'chrom', pads: [...], group }], en el orden del primer pad.
      drum: Drum Rack; con canal, cada pad su nota desde 36 (C1) en orden de pad; sin canal («Banco X»), la nota de la rejilla de la SP.
      chrom: un pad tocado en cromático, pista Sampler (nota 60 = tono del pad). */
-  M.liveTracks = function (P) {
+  M.liveTracks = function (P, opts) {
+    var buses = !!(opts && opts.buses);
     var pads = P.pads.filter(M.hasSound).slice().sort(function (a, b) { return M.cmpId(a.id, b.id); });
     var groups = {}, order = [], out = [];
     pads.forEach(function (p) {
@@ -212,15 +216,28 @@
       if (!groups[key]) { groups[key] = { key: key, group: g, bank: g ? null : p.bank, pads: [] }; order.push(groups[key]); }
       groups[key].pads.push(p);
     });
+    if (buses) {     // buses de efectos de la SP: los pads de un canal o banco van a una pista por bus (DRY, BUS 1, BUS 2)
+      var res = [];
+      order.forEach(function (G) {
+        var by = {};
+        G.pads.forEach(function (p) { (by[M.busOf(p)] = by[M.busOf(p)] || []).push(p); });
+        var ks = Object.keys(by).map(Number).sort();
+        if (!ks.length) { G.bus = 0; res.push(G); return; }
+        ks.forEach(function (b) { res.push({ key: G.key + ':' + b, group: G.group, bank: G.bank, pads: by[b], bus: b, gfirst: G.pads[0].id }); });
+      });
+      order = res;
+      order.forEach(function (G) { groups[G.key] = G; });
+    }
     // bancos con notas de pads sin muestra (p. ej. tras «Borrar»): siguen en su pista «Banco X», como antes
     P.patterns.forEach(function (pat) {
       Object.keys(pat.clips).forEach(function (b) {
         if (b.length !== 1 || groups['b:' + b]) return;
         var orphan = (pat.clips[b] || []).some(function (n) { var i = M.padIndexFromNote(n.k), q = i >= 0 && P.padById[M.padLabel(b, i)]; return !(q && M.hasSound(q)); });
-        if (orphan) { groups['b:' + b] = { key: 'b:' + b, group: '', bank: b, pads: [] }; order.push(groups['b:' + b]); }
+        if (orphan && !order.some(function (G) { return G.key.indexOf('b:' + b) === 0; })) { groups['b:' + b] = { key: 'b:' + b, group: '', bank: b, pads: [], bus: 0 }; order.push(groups['b:' + b]); }
       });
     });
     order.forEach(function (G) {
+      var n0 = out.length, sfx = buses ? ' · ' + M.BUS_NAMES[G.bus | 0] : '';
       var drums = G.pads.filter(function (p) { return !p.chromatic; }), chrom = G.pads.filter(function (p) { return p.chromatic; });
       var split = G.group && P.groupOpts && P.groupOpts[G.group] && P.groupOpts[G.group].split;
       function nm(p) { return p.id + ' ' + String(p.name || '').replace(/["·]/g, '').trim().slice(0, 24); }
@@ -232,10 +249,13 @@
         if (drums.length || !G.pads.length) out.push({ name: 'Banco ' + G.bank, kind: 'drum', pads: drums, group: '', bank: G.bank, noteOf: function (p) { return M.padNote(p.index); }, first: drums.length ? drums[0].id : G.bank + '01' });
         chrom.forEach(function (p) { out.push({ name: nm(p) + ' (cromático)', kind: 'chrom', pads: [p], group: '', first: p.id }); });
       }
+      for (var q = n0; q < out.length; q++) { out[q].bus = buses ? (G.bus | 0) : null; out[q].gfirst = G.gfirst || out[q].first; if (sfx) out[q].name += sfx; }
     });
     // primero los canales (en el orden de su primer pad); después, como siempre, los bancos y luego los pads cromáticos sin canal
     function rank(T) { return T.group ? 0 : T.kind === 'drum' ? 1 : 2; }
-    out.sort(function (a, b) { return rank(a) - rank(b) || M.cmpId(a.first, b.first); });
+    out.sort(function (a, b) { return rank(a) - rank(b) || (buses && a.kind === 'drum' && b.kind === 'drum' ? M.cmpId(a.gfirst, b.gfirst) || (a.bus | 0) - (b.bus | 0) : 0) || M.cmpId(a.first, b.first) || (a.bus | 0) - (b.bus | 0); });
+    var seen = {};      // las notas de pads sin muestra de un banco van solo a su primera pista «Banco X»
+    out.forEach(function (T) { if (T.bank && T.kind === 'drum') { T.orphans = !seen[T.bank]; seen[T.bank] = true; } });
     return out;
   };
 
@@ -393,7 +413,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw'];
   M.toJSON = function (P) {
     return {
       app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',

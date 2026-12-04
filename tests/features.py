@@ -114,8 +114,9 @@ with sync_playwright() as p:
     check(name3.endswith(".wav") and wj[:4] == b"RIFF", "unir las 9 escenas → un solo WAV (%s, %.1f s)" % (name3, (len(wj) - 44) / 4 / 44100))
 
     print("== Exportar a Ableton Live 12 ==")
+    pg2.click("#btn-live")
     with pg2.expect_download(timeout=120000) as dl4:
-        pg2.click("#btn-live")
+        pg2.click("#live-go")
     name4, lz = read_dl(dl4.value)
     check(name4.endswith(".zip"), "descarga %s" % name4)
     tmpd = tempfile.mkdtemp(); zipfile.ZipFile(io.BytesIO(lz)).extractall(tmpd)

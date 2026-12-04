@@ -115,7 +115,7 @@
       var mine = (pat.clips[p.bank] || []).filter(function (n) { return n.k === k; });
       latchToNotes(P, { kind: 'drum', bank: p.bank }, mine, pat.beats).forEach(function (n) { out.push({ t: n.t, d: n.d, v: n.v, k: to }); });
     });
-    if (T.bank) (pat.clips[T.bank] || []).forEach(function (n) {     // «Banco X»: también las notas de pads sin muestra, tal cual
+    if (T.bank && T.orphans !== false) (pat.clips[T.bank] || []).forEach(function (n) {     // «Banco X»: también las notas de pads sin muestra, tal cual
       var i = M.padIndexFromNote(n.k), q = i >= 0 && P.padById[M.padLabel(T.bank, i)];
       if (!(q && M.hasSound(q))) out.push({ t: n.t, d: n.d, v: n.v, k: n.k });
     });
@@ -154,6 +154,55 @@
     return { bytes: new Uint8Array(head), notes: count, tracks: out.length - 1 };
   };
 
+  /* Buses de efectos de la SP (BUS 1 y BUS 2) en Live: dos pistas de retorno «BUS 1» y «BUS 2» (estructura sacada del set
+     «Demo spbapp con buses fx» del usuario, Live 12.4, sin sus efectos). Como en la SP el bus es una inserción (el pad suena solo
+     a través de los efectos del bus), cada pista de un bus manda a su retorno a 0 dB ANTES del fader y tiene el fader en −∞:
+     con los retornos vacíos suena igual que sin buses; subir el fader añade la señal seca. Las pistas DRY no mandan nada.
+     Tipo A (en serie, BUS 1 → BUS 2): el retorno BUS 1 manda a BUS 2 (antes del fader) y su fader va a −∞. Tipo B: en paralelo.
+     El tipo y los efectos de los buses no se guardan en el proyecto de la SP (PROJECT_09_fx del usuario): se eligen al exportar. */
+  var VOL_MIN = '0.0003162277571';
+  function parseB64Xml(doc, b64) {
+    var raw = Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
+    return A.gunzip(raw).then(function (u) {
+      var d = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(u), 'application/xml');
+      if (d.getElementsByTagName('parsererror').length) throw new Error('Plantilla de buses de Live no válida.');
+      return doc.importNode(d.documentElement, true);
+    });
+  }
+  var sendTpl = null, returnTpl = null;
+  async function busTemplates(doc) {
+    sendTpl = await parseB64Xml(doc, window.SPL_SEND_B64);
+    returnTpl = await parseB64Xml(doc, window.SPL_RETURN_B64);
+  }
+  function fillSends(doc, tr, amounts, enabled) {
+    var mx = sub(tr, 'DeviceChain/Mixer'), old = sub(mx, 'Sends'), sends = doc.createElement('Sends');
+    amounts.forEach(function (a, i) {
+      var h = sendTpl.cloneNode(true); h.setAttribute('Id', String(i));
+      setv(h, 'Send/Manual', a > 0 ? '1' : VOL_MIN);
+      setv(h, 'EnabledByUser', enabled[i] ? 'true' : 'false');
+      sends.appendChild(h);
+    });
+    mx.replaceChild(sends, old);
+  }
+  function busSends(doc, tr, bus) {
+    fillSends(doc, tr, [bus === 1 ? 1 : 0, bus === 2 ? 1 : 0], [true, true]);
+    if (bus) setv(tr, 'DeviceChain/Mixer/Volume/Manual', VOL_MIN);
+  }
+  function addReturns(doc, ls, tracks, n, type) {
+    ['BUS 1', 'BUS 2'].forEach(function (nm, i) {
+      var r = returnTpl.cloneNode(true);
+      r.setAttribute('Id', String(20 + n + i));
+      setv(r, 'Name/EffectiveName', nm); setv(r, 'Name/UserName', nm); setv(r, 'Color', i ? 16 : 24);
+      var serial = type === 'A' && i === 0;
+      fillSends(doc, r, [0, serial ? 1 : 0], [false, serial]);
+      setv(r, 'DeviceChain/Mixer/Volume/Manual', serial ? VOL_MIN : '1');
+      tracks.appendChild(r);
+    });
+    var sp = sub(ls, 'SendsPre'), np = doc.createElement('SendsPre');
+    [0, 1].forEach(function (i) { np.appendChild(ce(doc, 'SendPreBool', { Id: String(i), Value: 'true' })); });
+    ls.replaceChild(np, sp);
+  }
+
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
   L.exportZip = async function (P, opts) {
     opts = opts || {};
@@ -167,6 +216,7 @@
     var slotsTpl = kids(sub(tDrum, 'DeviceChain/MainSequencer/ClipSlotList'), 'ClipSlot');
     var slotEmpty = clone(slotsTpl[5]), slotClip = clone(slotsTpl[0]), sceneTpl = clone(kids(sub(ls, 'Scenes'))[0]);
     kids(tracks).forEach(function (c) { tracks.removeChild(c); });
+    if (opts.buses) await busTemplates(doc);
 
     M.tracks(P);
     var pads = P.pads.filter(M.hasSound), pat = P.patterns.slice().sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -175,7 +225,7 @@
     pads.forEach(function (p) { var nm = p.wav || (p.id + '.wav'); if (used[nm]) nm = p.id + '_' + Object.keys(used).length + '.wav'; used[nm] = p; p.wav = nm; });
 
     // pistas de Live: por canal (pad.group) o, sin canal, por banco; los cromáticos, una pista Sampler cada uno
-    var LT = M.liveTracks(P);
+    var BUS = !!opts.buses, LT = M.liveTracks(P, { buses: BUS });
     LT.forEach(function (T, ti) {
       var color = COLORS[ti % COLORS.length], tr, nm;
       if (T.kind === 'drum') {
@@ -219,6 +269,7 @@
         nm = T.name;
       }
       setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', color);
+      if (BUS) busSends(doc, tr, T.bus | 0);
       spec.push({ T: T, tr: tr });
     });
 
@@ -255,6 +306,7 @@
       tracks.appendChild(tr);
     });
 
+    if (BUS) addReturns(doc, ls, tracks, spec.length, opts.busType === 'B' ? 'B' : 'A');
     var sc = sub(ls, 'Scenes');
     kids(sc).forEach(function (c) { sc.removeChild(c); });
     pat.forEach(function (p, si) {
@@ -273,6 +325,7 @@
     }
     Array.prototype.slice.call(ls.getElementsByTagName('ClipSlotList')).forEach(function (l) {
       var k = kids(l);
+      if (!k.length) return;          // pistas de retorno: lista vacía en Live (set del usuario)
       while (k.length > nsc) l.removeChild(k.pop());
       while (k.length < nsc) { var c = clone(k[k.length - 1]); c.setAttribute('Id', String(k.length)); l.appendChild(c); k.push(c); }
     });
@@ -292,7 +345,7 @@
     zip.file(prj + name + '.als', await A.gzip(new TextEncoder().encode(xml)));
     pads.forEach(function (p) { zip.file(prj + 'Samples/Imported/' + p.wav, p.data); });
     var blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 }, mimeType: 'application/zip' });
-    return { blob: blob, name: name, notes: totalNotes, scenes: nsc, fillers: fillers, tracks: spec.length };
+    return { blob: blob, name: name, notes: totalNotes, scenes: nsc, fillers: fillers, tracks: spec.length, returns: BUS ? 2 : 0 };
   };
 
   /* zip de Live (con la estructura del conversor) → modelo */
@@ -317,6 +370,7 @@
       pad.loopTop = pad.start;
       pad.gate = !!op.gate; pad.loop = !!op.loop; pad.reverse = op.reverse; pad.chromatic = !!op.chromatic;
       if (op.group) pad.group = op.group;
+      if (op.bus === 0 || op.bus === 1 || op.bus === 2) pad.bus = op.bus;
       var dev = op.simpler || op.chromNode;
       if (dev) {
         var vol = Number(val(dev, 'VolumeAndPan/Volume/Manual')); if (isFinite(vol)) pad.level = L.dbToLevel(vol);

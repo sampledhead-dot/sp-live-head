@@ -298,14 +298,42 @@
   }
 
   // ---------- exportar ----------
-  async function exportLive() {
+  // Exportar a Live: antes, los buses de efectos de la SP (pistas de retorno BUS 1 y BUS 2, tipo A o B); se recuerda la elección
+  function liveOpts() {
+    var o = { buses: true, busType: 'A' };
+    try { var s = JSON.parse(localStorage.getItem('splive.liveBuses') || 'null'); if (s) { o.buses = !!s.buses; o.busType = s.busType === 'B' ? 'B' : 'A'; } } catch (e) { }
+    return o;
+  }
+  function exportLive() {
+    var P = S.P; if (!P) return;
+    var o = liveOpts(), w = el('div');
+    var cnt = [0, 0, 0]; P.pads.filter(M.hasSound).forEach(function (p) { cnt[M.busOf(p)]++; });
+    var lab = el('label', 'chk'), cb = el('input'); cb.type = 'checkbox'; cb.checked = o.buses; cb.id = 'live-buses';
+    lab.appendChild(cb); lab.appendChild(el('span', null, ' Buses de efectos de la SP: pistas de retorno «BUS 1» y «BUS 2»'));
+    w.appendChild(lab);
+    var sel = el('select'); sel.id = 'live-bustype';
+    [['A', 'Tipo A: en serie (BUS 1 → BUS 2)'], ['B', 'Tipo B: en paralelo']].forEach(function (q) { var op = el('option', null, q[1]); op.value = q[0]; if (o.busType === q[0]) op.selected = true; sel.appendChild(op); });
+    var r2 = el('div', 'row'); r2.appendChild(el('span', null, 'Ruteo de los buses: ')); r2.appendChild(sel); w.appendChild(r2);
+    w.appendChild(el('p', 'hint', 'Pads: ' + cnt[1] + ' en BUS 1, ' + cnt[2] + ' en BUS 2 y ' + cnt[0] + ' en DRY (se cambia en el editor del pad, «BUS FX»). ' +
+      'Cada banco o canal se separa en una pista por bus («Banco A · BUS 1»…). Como en la SP, las pistas de un bus suenan solo a través de su retorno ' +
+      '(envío a 0 dB antes del fader y fader al mínimo): pon tus efectos en BUS 1 y BUS 2; para añadir la señal seca, sube el fader. ' +
+      'El tipo A/B y los efectos no van en el proyecto de la SP: elige el tipo que tengas en la SP (SHIFT + PAD 16).'));
+    function upd() { sel.disabled = !cb.checked; }
+    cb.onchange = upd; upd();
+    modal('Exportar a Ableton Live 12', w, [{ label: 'Cancelar' }, { label: 'Exportar', cls: 'primary', id: 'live-go', onClick: function () {
+      var oo = { buses: cb.checked, busType: sel.value };
+      try { localStorage.setItem('splive.liveBuses', JSON.stringify(oo)); } catch (e) { }
+      doExportLive(oo);
+    } }]);
+  }
+  async function doExportLive(oo) {
     var P = S.P; if (!P) return;
     try {
       SPL.audio.player.stop(true);
       status('Generando el proyecto de Ableton Live 12…');
-      var r = await SPL.live.exportZip(P);
+      var r = await SPL.live.exportZip(P, oo);
       SPL.downloadBlob(r.blob, r.name + ' Project.zip');
-      status('Exportado a Ableton Live 12: ' + r.tracks + ' pista(s), ' + (r.scenes - r.fillers) + ' escena(s), ' + r.notes + ' nota(s)' + (r.fillers ? ' (+ escena de relleno: Live necesita al menos 2)' : '') + '.');
+      status('Exportado a Ableton Live 12: ' + r.tracks + ' pista(s)' + (r.returns ? ' + BUS 1 y BUS 2 (tipo ' + (oo.busType === 'B' ? 'B' : 'A') + ')' : '') + ', ' + (r.scenes - r.fillers) + ' escena(s), ' + r.notes + ' nota(s)' + (r.fillers ? ' (+ escena de relleno: Live necesita al menos 2)' : '') + '.');
       SPL.toast('Exportado a Ableton Live 12 (.zip)', 'ok');
     } catch (err) { SPL.fail(err, 'exportar a Ableton'); status('No se pudo exportar.'); }
   }

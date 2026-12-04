@@ -203,6 +203,11 @@
     for (var i = 0; i <= 10; i++) { var o = el('option', null, i ? String(i) : 'Off'); o.value = i; if ((pad.mute | 0) === i) o.selected = true; mg.appendChild(o); }
     mg.onchange = function () { pad.mute = Number(mg.value); h.changed(pad, 'mute'); };
     grid.appendChild(row('MUTE GROUP', mg));
+    // bus de efectos (REMAIN + PAD en la SP, manual v5.50 p. 161): palabra 20 = 0 DRY, 1 BUS 1, 2 BUS 2
+    var bs = el('select'); bs.className = 'ed-bus';
+    M.BUS_NAMES.forEach(function (n, i) { var o = el('option', null, n); o.value = i; if (M.busOf(pad) === i) o.selected = true; bs.appendChild(o); });
+    bs.onchange = function () { pad.bus = Number(bs.value); h.changed(pad, 'bus'); };
+    grid.appendChild(row('BUS FX', bs));
     // ENVELOPE como en la SP (SHIFT + PITCH/SPEED; manual v5.50 p. 161): ATTACK y RELEASE 0–127 (127 = 3 s), HOLD 1–100 %
     var secs = function (x) { return x ? (x / 127 * SPL.model.ENV_SEC).toFixed(2).replace('.', ',') + ' s' : '0'; };
     var envRows = [
@@ -219,7 +224,7 @@
     var w = pad.spRaw || [];
     if (w.length > 21) {
       var info = el('p', 'hint', 'Otros ajustes de la SP (se conservan al guardar y enviar): efecto del pad ' + (w[6] ? 'sí' : 'no') +
-        ' · bus de efectos ' + (['DRY', 'BUS 1', 'BUS 2'][w[20] >>> 0] || (w[20] >>> 0)) + ' · PAD LINK ' + ((w[19] >>> 0) || 'no') + ' · ROLL ' + (w[21] >>> 0) + '.');
+        ' · PAD LINK ' + ((w[19] >>> 0) || 'no') + ' · ROLL ' + (w[21] >>> 0) + '.');
       grid.appendChild(info);
     }
     box.appendChild(grid);

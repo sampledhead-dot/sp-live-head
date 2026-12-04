@@ -220,7 +220,7 @@
     var s = Math.round(pad.start * ratio), e = Math.min(frames, Math.round(pad.end * ratio)), lt = Math.round(pad.loopTop * ratio);
     return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.gate ? 1 : 0, loop: pad.loop ? 1 : 0,
       flags: V.flagsFor(pad), playMode: M.playMode(pad), balance: 64 + (pad.pan || 0), mute: pad.mute || 0,
-      attack: SPL.clamp(pad.attack | 0, 0, 127), hold: SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100), release: SPL.clamp(pad.release | 0, 0, 127) };
+      attack: SPL.clamp(pad.attack | 0, 0, 127), hold: SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100), release: SPL.clamp(pad.release | 0, 0, 127), bus: M.busOf(pad) };
   };
   // ajuste 0x70 = bits (1 Fixed Velocity, 8/16 modo cromático, 32 One Shot): se conservan los que no toca la app
   V.flagsFor = function (pad) { var o = pad.spRaw ? (pad.spRaw[10] >>> 0) & 0xFFFF : 0; return (o & ~32) | ((!pad.gate && !pad.loop) ? 32 : 0); };
@@ -293,7 +293,7 @@
   function ratioOf(pad) { return 48000 / (pad.sr || 48000); }
   function paramsFor(pad, what) {
     var r = ratioOf(pad), all = V.padParams(pad, r, Math.round(pad.frames * r)), o = {};
-    var map = { points: ['start', 'end', 'loopTop'], mode: ['gate', 'loop', 'flags', 'loopTop'], reverse: ['playMode'], env: ['attack', 'hold', 'release'], level: ['level'],
+    var map = { points: ['start', 'end', 'loopTop'], mode: ['gate', 'loop', 'flags', 'loopTop'], reverse: ['playMode'], env: ['attack', 'hold', 'release'], bus: ['bus'], level: ['level'],
       pan: ['balance'], mute: ['mute'] };
     if (what === 'pitch' || what === 'fine') return V.toneParams(pad);
     (map[what] || []).forEach(function (k) { o[k] = all[k]; });
@@ -579,7 +579,7 @@
       w[0] = cv.smp.length; w[1] = 512 + s0 * bpf; w[2] = 512 + e0 * bpf; w[11] = 512 + lt * bpf;
       w[3] = SPL.clamp(pad.level == null ? 127 : pad.level, 0, 127); w[4] = pad.gate ? 1 : 0; w[5] = pad.loop ? 0x7FFFFFFF : 0;
       w[7] = pad.mute || 0; w[18] = 64 + SPL.clamp(pad.pan || 0, -50, 50);
-      w[15] = M.playMode(pad); w[22] = SPL.clamp(pad.attack | 0, 0, 127); w[23] = SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100); w[24] = SPL.clamp(pad.release | 0, 0, 127);
+      w[15] = M.playMode(pad); w[22] = SPL.clamp(pad.attack | 0, 0, 127); w[23] = SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100); w[24] = SPL.clamp(pad.release | 0, 0, 127); w[20] = M.busOf(pad);
       if (pad.vinyl === false) { w[17] = 0; w[13] = SPL.clamp(pad.pitch | 0, -12, 12) >>> 0; w[14] = SPL.clamp(pad.fine | 0, -100, 100) >>> 0; }
       else { w[17] = 1; w[13] = 0; w[14] = 0; w[16] = SPL.clamp(M.spSpeed(pad), M.SPEED_MIN, M.SPEED_MAX); }
       for (k = 0; k < 43; k++) dv.setUint32(at + k * 4, w[k] >>> 0, false);
