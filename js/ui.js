@@ -104,6 +104,7 @@
     await SPL.audio.prepareAll(P, function (n, tot) { status('Cargando muestras… ' + n + '/' + tot); });
     var bad = P.pads.filter(function (p) { return p.bufErr; });
     if (bad.length) SPL.toast(bad.length + ' muestra(s) no se pudieron cargar (' + bad[0].bufErr + ')', 'warn');
+    M.ensureTempo(P);
     M.tracks(P);
     S.pat = P.patterns[0] || null;
     S.trackIdx = P.tracks.length ? P.tracks[0].idx : null;
@@ -570,7 +571,7 @@
       bC.classList.toggle('on', mode === 'copy'); bM.classList.toggle('on', mode === 'move');
       var tgt = P.padById[sel.value] && M.hasSound(P.padById[sel.value]);
       sq.checked = seqSet[mode];
-      lqt.textContent = (mode === 'copy' ? ' Duplicar también su secuencia' : ' Mover también su secuencia') + ' (' + nn + ' nota' + (nn === 1 ? '' : 's') + ' en ' + src.length + ' patrón' + (src.length === 1 ? '' : 'es') + ')';
+      lqt.textContent = (mode === 'copy' ? ' Duplicar también su secuencia' : ' Mover también su secuencia') + ' (' + nn + ' nota' + (nn === 1 ? '' : 's') + ' en ' + src.length + (src.length === 1 ? ' patrón' : ' patrones') + ')';
       lx.style.display = mode === 'move' && tgt ? '' : 'none';
       note.textContent = (mode === 'copy'
         ? 'Se copian la muestra y sus ajustes' + (nn ? (sq.checked ? ', y sus notas se duplican en el pad nuevo.' : '; las notas se quedan solo en ' + pad.id + '.') : '.')
@@ -707,11 +708,20 @@
     SPL.BANKS.forEach(function (b) {
       var any = S.P && S.P.patterns.some(function (p) { return p.id[0] === b; });
       var t = el('button', 'tab' + (b === S.patBank ? ' on' : '') + (any ? ' has' : ''), b);
-      t.onclick = function () { S.patBank = b; renderPatTabs(); renderPatGrid(); };
+      if (S.P && S.P.tempo && any) t.title = 'Banco ' + b + ': ' + SPL.fmtBpm(M.tempoOf(S.P, b)) + ' BPM';
+      t.onclick = function () { S.patBank = b; renderPatTabs(); renderPatGrid(); tempoLine(); };
       box.appendChild(t);
     });
   }
+  function tempoLine() {
+    var P = S.P; if (!P || !$('pat-tempo')) return;
+    var T = M.ensureTempo(P), pb = SPL.BANKS.indexOf(S.patBank), n = P.patterns.filter(function (p) { return M.bankOf(p.id) === pb; }).length;
+    $('pat-tempo').textContent = T.sel === 'project'
+      ? 'Tempo del proyecto: ' + SPL.fmtBpm(T.project) + ' BPM (todos los bancos)'
+      : 'Banco ' + S.patBank + ': ' + SPL.fmtBpm(T.banks[pb]) + ' BPM' + (n ? ' · ' + (n === 1 ? 'su patrón' : 'sus ' + n + ' patrones') : '') + ' · cada banco tiene el suyo';
+  }
   function renderPatGrid() {
+    tempoLine();
     var box = $('pat-grid'); box.innerHTML = '';
     var P = S.P; if (!P) return;
     for (var i = 0; i < 16; i++) (function (i) {
@@ -732,6 +742,27 @@
       box.appendChild(t);
     })(i);
   }
+  /* Un patrón copiado a otro banco suena al tempo de ese banco (como en la SP). Si el banco no tenía patrones, el banco toma
+     el tempo del patrón copiado (así suena igual). Devuelve el texto para el aviso. */
+  function tempoForCopy(P, src, dst) {
+    var T = M.ensureTempo(P), b = M.bankOf(dst.id);
+    if (T.sel === 'project' || Math.abs(M.tempoOf(P, b) - src.bpm) < 0.005) { dst.bpm = M.tempoOf(P, b); return ''; }
+    var others = P.patterns.some(function (p) { return p !== dst && M.bankOf(p.id) === b; });
+    if (!others) { M.setTempo(P, b, src.bpm); SPL.dev.liveTempo(P, b, src.bpm); return ' (el banco ' + SPL.BANKS[b] + ' pasa a ' + SPL.fmtBpm(src.bpm) + ' BPM)'; }
+    dst.bpm = M.tempoOf(P, b);
+    return ' — suena al tempo del banco ' + SPL.BANKS[b] + ' (' + SPL.fmtBpm(dst.bpm) + ' BPM), no a ' + SPL.fmtBpm(src.bpm);
+  }
+  /* Tempo visible: campo (banco o proyecto), TEMPO SEL y línea bajo las pestañas de bancos de patrones */
+  function tempoRefresh() {
+    var P = S.P; if (!P) return;
+    var T = M.ensureTempo(P), b = SPL.BANKS.indexOf(S.pat ? S.pat.id[0] : S.patBank), pb = SPL.BANKS.indexOf(S.patBank);
+    $('bpm-scope').textContent = T.sel === 'project' ? 'proyecto' : 'banco ' + SPL.BANKS[b];
+    if (document.activeElement !== $('bpm') || $('bpm').getAttribute('data-bank') !== String(b)) { $('bpm').value = SPL.fmtBpm(M.tempoOf(P, b)); $('bpm').setAttribute('data-bank', String(b)); }
+    $('tempo-sel').value = T.sel;
+    renderPatTabs(); renderPatGrid(); noteInfo();
+  }
+  U.tempoRefresh = tempoRefresh;
+  U.selectPattern = function (p) { selectPattern(p); };
   function selectPattern(pat) {
     if (!pat) return;
     var wasPlaying = SPL.audio.player.playing;
@@ -768,7 +799,9 @@
     $('btn-play').classList.toggle('on', PL.playing);
     $('btn-rec').classList.toggle('on', S.rec);
     if (!pat) return;
-    if (document.activeElement !== $('bpm')) $('bpm').value = SPL.fmtBpm(pat.bpm);
+    var fb = String(SPL.BANKS.indexOf(pat.id[0]));
+    if (document.activeElement !== $('bpm') || $('bpm').getAttribute('data-bank') !== fb) { $('bpm').value = SPL.fmtBpm(pat.bpm); $('bpm').setAttribute('data-bank', fb); }
+    if (S.P && S.P.tempo) { $('bpm-scope').textContent = S.P.tempo.sel === 'project' ? 'proyecto' : 'banco ' + pat.id[0]; $('tempo-sel').value = S.P.tempo.sel; }
     var ts = pat.tsNum + '/' + pat.tsDen;
     if (![].some.call($('ts').options, function (o) { return o.value === ts; })) { var o = el('option', null, ts); o.value = ts; $('ts').appendChild(o); }
     $('ts').value = ts;
@@ -1109,6 +1142,10 @@
     U.devChanged = devChanged;
     SPL.dev.onFollow = onSpFollow;
     SPL.dev.onProjectChange = onSpProject;
+    SPL.dev.onTempoFromSp = function (ch) {         // tempo cambiado en la propia SP
+      if (SPL.audio.player.playing && SPL.audio.player.pat) SPL.audio.player.setBpm(SPL.audio.player.pat.bpm);
+      tempoRefresh(); SPL.toast('Tempo cambiado en la SP: ' + ch.join(', '), 'ok');
+    };
     $('btn-pat-sp').onclick = saveToSpDialog;
     SPL.midi.onPad = onMidiPad;
     SPL.midi.onTransport = function (k) { togglePlay(k === 'start' ? 'start' : 'stop'); };
@@ -1118,9 +1155,25 @@
     $('btn-rec').onclick = function () { S.rec = !S.rec; syncTransport(); if (S.rec && !SPL.audio.player.playing) SPL.toast('Pulsa ▶ y toca los pads (en pantalla o los de la SP por MIDI): se graba en el patrón', 'ok'); };
     $('btn-undo').onclick = function () { undoRedo(false); };
     $('btn-redo').onclick = function () { undoRedo(true); };
+    // Tempo como en la SP: es del banco (o del proyecto con TEMPO SEL = PROJECT); lo siguen todos sus patrones
     $('bpm').onchange = function () {
-      var v = SPL.clamp(parseFloat($('bpm').value) || 120, 20, 300); patEdit(function (p) { p.bpm = Math.round(v * 10) / 10; });
-      if (S.pat) SPL.dev.liveTempo(S.P, SPL.BANKS.indexOf(S.pat.id[0]), S.pat.bpm);       // en la SP el tempo es del banco
+      var P = S.P, pat = S.pat; if (!P || !pat) return;
+      var shown = $('bpm').getAttribute('data-bank'), b = shown != null && shown !== '' ? Number(shown) : M.bankOf(pat.id);   // el banco que enseñaba el campo
+      var v = Math.round(SPL.clamp(parseFloat($('bpm').value) || 90, M.TEMPO_MIN, M.TEMPO_MAX) * 10) / 10;
+      if (Math.abs(M.tempoOf(P, b) - v) < 0.005) { tempoRefresh(); return; }
+      var aff = M.setTempo(P, b, v); SPL.modified = true; refreshTitle();
+      SPL.dev.liveTempo(P, b, v);
+      if (SPL.audio.player.playing && SPL.audio.player.pat) SPL.audio.player.setBpm(SPL.audio.player.pat.bpm);
+      tempoRefresh();
+      SPL.toast((P.tempo.sel === 'project' ? 'Tempo del proyecto: ' : 'Tempo del banco ' + SPL.BANKS[b] + ': ') + SPL.fmtBpm(v) + ' BPM (' + aff.length + ' patrón' + (aff.length === 1 ? '' : 'es') + ')', 'ok');
+    };
+    $('tempo-sel').onchange = function () {
+      var P = S.P; if (!P) return;
+      var sel = $('tempo-sel').value; M.setTempoSel(P, sel); SPL.modified = true; refreshTitle();
+      SPL.dev.liveTempoSel(P, sel);
+      if (SPL.audio.player.playing && SPL.audio.player.pat) SPL.audio.player.setBpm(SPL.audio.player.pat.bpm);
+      tempoRefresh();
+      SPL.toast(sel === 'project' ? 'Todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(P.tempo.project) + ' BPM)' : 'Cada banco vuelve a su tempo', 'ok');
     };
     $('ts').onchange = function () { var m = $('ts').value.split('/'); patEdit(function (p) { SPL.edit.setTimeSig(p, Number(m[0]), Number(m[1])); }); };
     $('bars').onchange = function () { var v = SPL.clamp(Math.round(parseFloat($('bars').value) || 1), 1, 64); patEdit(function (p) { SPL.edit.setBars(p, v); }); };
@@ -1152,8 +1205,10 @@
       if (!id) { SPL.toast('No quedan huecos libres', 'warn'); return; }
       var np = M.newPattern(P, id, pat);
       SPL.edit.copyInto(pat, np);
+      var msg = 'Patrón duplicado en ' + id;
+      if (id[0] !== pat.id[0]) msg += tempoForCopy(P, pat, np);
       SPL.modified = true; selectPattern(np);
-      SPL.toast('Patrón duplicado en ' + id, 'ok');
+      SPL.toast(msg, 'ok');
     };
     $('btn-pat-del').onclick = function () {
       var P = S.P, pat = S.pat; if (!pat) return;

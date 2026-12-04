@@ -266,3 +266,6 @@ pre.midimon { background: var(--bg); border: 1px solid var(--line); border-radiu
   .chan-row .chan-tag { grid-column: 2 / 4; }
   .ed-head .grp-sel { max-width: 120px; }
 }
+/* tempo por banco (26.12.16) */
+.pat-tempo { font-size: 12px; margin: 2px 0 6px; }
+#bpm-scope { font-size: 11px; opacity: .75; }

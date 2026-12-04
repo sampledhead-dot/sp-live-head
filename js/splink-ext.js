@@ -115,7 +115,9 @@
       var words = []; for (var i = 0; i < 28; i++) words.push(rd32(set, 3 + i * 4));
       var tempos = [], prot = [];
       for (var b = 0; b < 10; b++) { var w = words[12 + b]; prot.push((w & 1) === 1); var t = ((w >>> 1) & 0xFFFF) / 100; tempos.push(t > 20 ? t : 90); }
-      return { project: project, names: names, name: asc(set.slice(115, 147)).trim(), words: words, tempos: tempos, protected: prot };
+      var pv = (words[0] & 0xFFFF) / 100;
+      return { project: project, names: names, name: asc(set.slice(115, 147)).trim(), words: words, tempos: tempos, protected: prot,
+        projectTempo: pv >= 20 ? pv : 90, tempoSel: ((words[0] >>> 16) & 1) ? 'project' : 'bank' };
     });
   };
   /* Los 160 pads del proyecto ACTUAL tal como están ahora en la SP (palabras como en PADCONF, nombre) */

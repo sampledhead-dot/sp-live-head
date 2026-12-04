@@ -13,6 +13,7 @@
     for (var p = 0; p < 16; p++) this.names[p] = 'PROJECT_' + (p + 1);
     for (var w = 0; w < 28; w++) this.settings[w] = 0;
     for (var bk = 0; bk < 10; bk++) this.settings[12 + bk] = (9000 << 1);
+    this.settings[0] = 9000;
     this.dec = new T.Decoder(); this.kind = 'simulada';
     this.write = function (u8) { self.dec.push(u8); var m; while ((m = self.dec.next())) self.handle(m); return Promise.resolve(); };
     this.close = function () { self.log.push('close'); return Promise.resolve(); };
@@ -37,6 +38,7 @@
     for (var i = 0; i < 160; i++) { this.pads[i].fill(0, 3, 199); }
     for (var w = 0; w < 28; w++) this.settings[w] = 0;
     for (var bk = 0; bk < 10; bk++) this.settings[12 + bk] = (9000 << 1);
+    this.settings[0] = 9000;
     if (f && f.length >= 0x6C00) this.loadPadconf(f);
   };
   Sim.prototype.loadPadconf = function (u8) {
@@ -87,6 +89,8 @@
       if (c === 0x01) {
         var tg = p[3] | p[4] << 8, v = (p[5] | p[6] << 8 | p[7] << 16 | p[8] << 24); this.params[p[1].toString(16) + '@' + tg] = v;
         if (tg < 160 && p[1] >= 0x66 && p[1] <= 0x8C) { var at = 3 + (p[1] - 0x66) * 4; this.pads[tg].set(le32(v), at); }
+        if (tg === 0xFFFF && p[1] === 0x0A) this.settings[0] = ((this.settings[0] & ~0xFFFF) | (v & 0xFFFF)) >>> 0;
+        if (tg === 0xFFFF && p[1] === 0x0B) this.settings[0] = ((this.settings[0] & ~0x10000) | ((v & 1) << 16)) >>> 0;
         if (tg === 0xFFFF && p[1] >= 0x21 && p[1] <= 0x2A) { var bk2 = p[1] - 0x21; this.settings[12 + bk2] = ((v & 0xFFFF) << 1) | (this.settings[12 + bk2] & 1); }
         return this.out(5, p);
       }

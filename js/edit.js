@@ -6,11 +6,11 @@
   var undo = [], redo = [];
 
   function snap(pat) {
-    return JSON.stringify({ clips: pat.clips, beats: pat.beats, bpm: pat.bpm, tsNum: pat.tsNum, tsDen: pat.tsDen });
+    return JSON.stringify({ clips: pat.clips, beats: pat.beats, tsNum: pat.tsNum, tsDen: pat.tsDen });   // el tempo es del banco: no va en deshacer
   }
   function restore(pat, s) {
     var o = JSON.parse(s);
-    pat.clips = o.clips; pat.beats = o.beats; pat.bpm = o.bpm; pat.tsNum = o.tsNum; pat.tsDen = o.tsDen;
+    pat.clips = o.clips; pat.beats = o.beats; pat.tsNum = o.tsNum; pat.tsDen = o.tsDen;
   }
   E.snapshot = snap;
   E.restore = restore;

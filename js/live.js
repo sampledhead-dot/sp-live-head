@@ -301,6 +301,7 @@
     });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    M.ensureTempo(P);                              // cada banco, el tempo de su primer patrón (en la SP el tempo es del banco)
     P.groupOpts = {};
     O.tracks.forEach(function (T) { if (T.group && T.split) P.groupOpts[T.group] = { split: true }; });
     M.tracks(P);

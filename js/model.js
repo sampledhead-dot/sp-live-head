@@ -23,7 +23,8 @@
   M.cleanName = function (s) { s = String(s || '').replace(/[\\\/:*?"<>|]+/g, '_').replace(/^[ ._]+|[ ._]+$/g, ''); return s.slice(0, 40) || 'sin_nombre'; };
 
   M.newProject = function (name) {
-    var P = { v: 2, name: name || 'Proyecto nuevo', origin: 'nuevo', pads: [], padById: {}, patterns: [], tracks: [], warnings: [] };
+    var P = { v: 2, name: name || 'Proyecto nuevo', origin: 'nuevo', pads: [], padById: {}, patterns: [], tracks: [], warnings: [],
+      tempo: { banks: [90, 90, 90, 90, 90, 90, 90, 90, 90, 90], project: 90, sel: 'bank' } };
     M.newPattern(P, 'A01', null);
     M.tracks(P);
     return P;
@@ -85,8 +86,53 @@
 
   // ---------- patrones ----------
   M.patternById = function (P, id) { for (var i = 0; i < P.patterns.length; i++) if (P.patterns[i].id === id) return P.patterns[i]; return null; };
+  /* ---------- tempo (como en la SP, manual v5.50 p. 89–91) ----------
+     Cada banco A–J tiene su tempo, común a todos sus patrones (y base del BPM SYNC de sus muestras); los bancos que comparten
+     botón (A/F, B/G…) tienen cada uno el suyo. TEMPO SEL = «PROJECT»: todos los patrones van al tempo del proyecto.
+     P.tempo = { banks: [10 BPM], project: BPM, sel: 'bank' | 'project' }. pat.bpm es siempre el tempo efectivo de su banco. */
+  M.TEMPO_MIN = 40; M.TEMPO_MAX = 200;
+  M.bankOf = function (id) { return BANKS.indexOf(String(id)[0]); };
+  M.tempoOf = function (P, bank) {
+    var T = M.ensureTempo(P), b = typeof bank === 'number' ? bank : M.bankOf(bank);
+    return T.sel === 'project' ? T.project : (T.banks[b] || 90);
+  };
+  /* Crea P.tempo si falta (proyectos de antes o de Live): cada banco toma el tempo de su primer patrón; si sus patrones
+     tenían tempos distintos, se igualan (en la SP no puede ser) y se avisa */
+  M.ensureTempo = function (P, quiet) {
+    if (P.tempo && P.tempo.banks && P.tempo.banks.length === 10) return P.tempo;
+    var src = P.spInfo && P.spInfo.tempos, banks = [];
+    for (var b = 0; b < 10; b++) banks.push(src && src[b] ? src[b] : 90);
+    var seen = {};
+    P.patterns.slice().sort(function (x, y) { return M.cmpId(x.id, y.id); }).forEach(function (pat) {
+      var b = M.bankOf(pat.id); if (b < 0 || seen[b]) return; seen[b] = 1; if (pat.bpm > 0) banks[b] = pat.bpm;
+    });
+    P.tempo = { banks: banks, project: (P.spInfo && P.spInfo.project) || banks[0] || 90, sel: (P.spInfo && P.spInfo.sel) || 'bank' };
+    var fixed = M.syncTempos(P);
+    if (fixed.length && !quiet) (P.warnings = P.warnings || []).push('En la SP-404MK2 todos los patrones de un banco van al mismo tempo: ' +
+      fixed.map(function (f) { return f.id + ' ' + SPL.fmtBpm(f.from) + ' → ' + SPL.fmtBpm(f.to); }).join(', ') + ' BPM (el del primer patrón de su banco).');
+    return P.tempo;
+  };
+  /* Pone a cada patrón el tempo de su banco (o el del proyecto). Devuelve los que cambiaron. */
+  M.syncTempos = function (P) {
+    var out = [];
+    P.patterns.forEach(function (pat) {
+      var t = M.tempoOf(P, pat.id);
+      if (!(Math.abs((pat.bpm || 0) - t) < 0.005)) { out.push({ id: pat.id, from: pat.bpm, to: t }); pat.bpm = t; }
+    });
+    return out;
+  };
+  /* Cambia el tempo del banco del patrón (o el del proyecto con TEMPO SEL = PROJECT): todos sus patrones lo siguen */
+  M.setTempo = function (P, bank, bpm) {
+    var T = M.ensureTempo(P), b = typeof bank === 'number' ? bank : M.bankOf(bank);
+    bpm = Math.round(Math.max(M.TEMPO_MIN, Math.min(M.TEMPO_MAX, bpm)) * 100) / 100;
+    if (T.sel === 'project') T.project = bpm; else T.banks[b] = bpm;
+    M.syncTempos(P);
+    return P.patterns.filter(function (p) { return T.sel === 'project' || M.bankOf(p.id) === b; });
+  };
+  M.setTempoSel = function (P, sel) { var T = M.ensureTempo(P); T.sel = sel === 'project' ? 'project' : 'bank'; M.syncTempos(P); };
+
   M.newPattern = function (P, id, tpl) {
-    var p = { id: id, bpm: tpl ? tpl.bpm : 90, tsNum: tpl ? tpl.tsNum : 4, tsDen: tpl ? tpl.tsDen : 4, beats: 0, clips: {}, isNew: true };
+    var p = { id: id, bpm: (P.tempo || P.spInfo) ? M.tempoOf(P, id) : (tpl ? tpl.bpm : 90), tsNum: tpl ? tpl.tsNum : 4, tsDen: tpl ? tpl.tsDen : 4, beats: 0, clips: {}, isNew: true };
     p.beats = M.beatsPerBar(p) * 2;
     P.patterns.push(p);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -336,7 +382,8 @@
       warnings: P.warnings || [],
       pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
       patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; }),
-      groupOpts: P.groupOpts || {}
+      groupOpts: P.groupOpts || {},
+      tempo: M.ensureTempo(P)
     };
   };
   M.saveZip = async function (P) {
@@ -362,6 +409,8 @@
     }
     (j.patterns || []).forEach(function (q) { P.patterns.push({ id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }); });
     P.groupOpts = j.groupOpts || {};
+    if (j.tempo && j.tempo.banks) P.tempo = { banks: j.tempo.banks.slice(0, 10), project: j.tempo.project || 90, sel: j.tempo.sel === 'project' ? 'project' : 'bank' };
+    M.ensureTempo(P);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);
     M.tracks(P);

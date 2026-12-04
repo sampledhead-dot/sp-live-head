@@ -62,6 +62,8 @@
     }
     return { version: ver, name: v2 ? '' : ascii(u8, 0x80, 0xA0), settings: set, pads: pads };
   };
+  /* Palabra 0 de los ajustes (0x10): bits 0–15 tempo del proyecto ×100, bit 16 TEMPO SEL (1 = PROJECT) (SparkyMK2, parámetros 0A/0B) */
+  Q.projectTempo = function (set) { var v = ((set[0] >>> 0) & 0xFFFF) / 100; return { project: v >= 20 ? v : 90, sel: ((set[0] >>> 16) & 1) ? 'project' : 'bank' }; };
   Q.bankTempos = function (set) { var t = []; for (var b = 0; b < 10; b++) { var v = ((set[12 + b] >>> 1) & 0xFFFF) / 100; t.push(v > 20 ? v : 90); } return t; };
 
   // ---------- SMP → WAV ----------
@@ -130,6 +132,9 @@
     SPL.step('Leyendo PADCONF.BIN');
     var pc = Q.readPadconf(await src.files['padconf.bin'].read());
     var tempos = (opts.live && opts.live.tempos) || Q.bankTempos(pc.settings);
+    var pt = (opts.live && opts.live.words) && opts.live.setWords ? Q.projectTempo(opts.live.setWords) : Q.projectTempo(pc.settings);
+    var tSel = pt.sel, tProj = pt.project;
+    function tempoFor(bank) { return tSel === 'project' ? tProj : tempos[bank]; }
     var P = { v: 2, name: opts.name || pc.name || 'SP-404MK2', origin: 'SP-404MK2', pads: [], padById: {}, patterns: [], tracks: [], warnings: [] };
     if (pc.version === 2) P.warnings.push('PADCONF.BIN de una versión antigua del firmware (sin nombre de proyecto).');
     SPL.step('Convirtiendo muestras (.SMP → WAV)');
@@ -172,7 +177,7 @@
       if (!(k >= 1 && k <= 160)) continue;
       try {
         var pt = Q.readPtn(await src.files[ptns[j]].read());
-        raw.push({ id: padname(k - 1), bpm: tempos[Math.floor((k - 1) / 16)], pt: pt, file: 'PTN/PTN' + String(k).padStart(5, '0') + '.BIN' });
+        raw.push({ id: padname(k - 1), bpm: tempoFor(Math.floor((k - 1) / 16)), pt: pt, file: 'PTN/PTN' + String(k).padStart(5, '0') + '.BIN' });
         pt.notes.forEach(function (e) { if (e.b3 && P.padById[padname(e.pad)]) (chromVals[e.pad] = chromVals[e.pad] || {})[e.b3] = 1; });
         if (pt.other) P.warnings.push('Patrón ' + padname(k - 1) + ': ' + pt.other + ' evento(s) de Roll Set no se han convertido.');
       } catch (e) { P.warnings.push('Patrón ' + ptns[j] + ' no leído: ' + e.message); }
@@ -201,9 +206,12 @@
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
     P.patterns.forEach(function (pt) { if (pt.sp) pt.sp.sig = Q.patSig(pt); });
     P.spPatIds = P.patterns.map(function (pt) { return pt.id; });
-    if (!P.patterns.length) { M.newPattern(P, 'A01', { bpm: tempos[0], tsNum: 4, tsDen: 4 }); P.warnings.push('El proyecto no tiene patrones: se ha creado A01 vacío.'); }
+    if (!P.patterns.length) { M.newPattern(P, 'A01', { bpm: tempoFor(0), tsNum: 4, tsDen: 4 }); P.warnings.push('El proyecto no tiene patrones: se ha creado A01 vacío.'); }
     M.tracks(P);
-    P.spInfo = { name: pc.name, tempos: tempos, version: pc.version };
+    P.spInfo = { name: pc.name, tempos: tempos.slice(), project: tProj, sel: tSel, version: pc.version };
+    P.tempo = { banks: tempos.slice(), project: tProj, sel: tSel };
+    M.syncTempos(P);
+    if (tSel === 'project') P.warnings.push('TEMPO SEL de este proyecto = PROJECT: todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(tProj) + ' BPM), no al de su banco.');
     return P;
   };
 

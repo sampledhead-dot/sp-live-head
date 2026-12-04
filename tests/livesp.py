@@ -51,7 +51,7 @@ with sync_playwright() as p:
     same = pg.evaluate("""(() => { const a = __sim.fs['%sSMPL/BANK1-13.SMP'], b = __sim.fs['%sSMPL/BANK1-16.SMP']; if (!a || !b) return 'falta';
       if (a.length !== b.length) return 'tamaño'; for (let i = 512; i < a.length; i++) if (a[i] !== b[i]) return 'distinto ' + i; return 'igual'; })()""" % (PRE, PRE))
     check(same == "igual", "duplicar A13 → A16: el audio en la SP es una copia exacta (%s)" % same)
-    pg.evaluate("(async () => { SPL.state.P.patterns.filter(p => p.id[0] === 'A').forEach(p => p.bpm = 80); SPL.dev.liveTempo(SPL.state.P, 0, 80); await SPL.dev.liveIdle(); })()")
+    pg.evaluate("(async () => { SPL.model.setTempo(SPL.state.P, 0, 80); SPL.dev.liveTempo(SPL.state.P, 0, 80); await SPL.dev.liveIdle(); })()")
     check(pg.evaluate("((__sim.settings[12] >>> 1) & 0xFFFF)") == 8000, "tempo del banco A a 80 en la SP")
     # como la interfaz: el cambio en la app y en la SP. Se borra un pad que no se usa en ningún patrón
     freePad = pg.evaluate("""(() => { const P = SPL.state.P; return P.pads.filter(p => SPL.model.hasSound(p) && p.id !== 'A13' && p.id !== 'A16' && !P.patterns.some(pt => {

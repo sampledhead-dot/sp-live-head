@@ -33,7 +33,13 @@
       else if (old.bank !== st.bank || old.pad !== st.pad) changed();
     }
     d.onStatus = function (st) { onSt(st, false); };
-    d.onPush = function () {                     // golpe de pad en la SP: se pregunta ya cuál
+    d.onPush = function (m) {                    // golpe de pad en la SP: se pregunta ya cuál
+      try {                                      // el aviso trae los ajustes del proyecto: tempos cambiados en la SP
+        var pl = m && m.p; if (pl && pl.length >= 3 + 22 * 4 && V.st && pl[1] === V.st.project) {
+          var ws = []; for (var i = 0; i < 28 && 3 + i * 4 + 4 <= pl.length; i++) ws.push((pl[3 + i * 4] | (pl[4 + i * 4] << 8) | (pl[5 + i * 4] << 16) | (pl[6 + i * 4] << 24)) >>> 0);
+          V.tempoFromWords(SPL.state.P, ws);
+        }
+      } catch (e) { console.warn(e); }
       if (d.busy) return;
       d.op(d.status.bind(d)).then(function (st) { onSt(st, true); }).catch(function () { });
     };
@@ -87,7 +93,8 @@
     SPL.step('SP cambiada al proyecto ' + n);
     return V.st;
   };
-  async function refreshInfo() { try { V.info = await V.d.projectInfo(V.st.project); } catch (e) { console.warn('[SP] ajustes', e); } changed(); }
+  async function refreshInfo() { try { V.info = await V.d.projectInfo(V.st.project); V.tempoFromWords(SPL.state && SPL.state.P, V.info && V.info.words); } catch (e) { console.warn('[SP] ajustes', e); } changed(); }
+  V.refreshInfo = refreshInfo;
   V.disconnect = async function () { clearInterval(V.fast); var d = V.d; V.d = null; changed(); if (d) await d.close().catch(function () { }); };
 
   /* Abre el proyecto N (1–16) de la SP en la app. Si es el proyecto actual de la SP, los ajustes de los pads se leen en vivo. */
@@ -115,7 +122,8 @@
     if (V.st && V.st.project === n - 1) {
       prog(0.01, 'Leyendo los pads tal como están en la SP…');
       var live = await d.livePads(function (i) { if (i % 16 === 15) prog(0.01, 'Leyendo pads… ' + (i + 1) + '/160'); });
-      opts.live = { words: live.words, names: live.names, tempos: V.info ? V.info.tempos : null };
+      try { V.info = await d.projectInfo(n - 1); } catch (e) { console.warn('[SP] ajustes', e); }   // tempos al día
+      opts.live = { words: live.words, names: live.names, tempos: V.info ? V.info.tempos : null, setWords: V.info ? V.info.words : null };
     }
     opts.onProgress = function (i, n2, id) { prog(Math.min(0.99, done / Math.max(1, total)), 'Muestra ' + id + ' (' + (i + 1) + '/' + n2 + ')'); };
     var P = await SPL.sp.decode(src, opts);
@@ -254,11 +262,42 @@
       await d.setPadParams(V.padIndex(to), Object.assign(V.padParams(dst || src, r, Math.round((dst || src).frames * r)), V.toneParams(dst || src)));
     });
   };
+  /* Tempo en la SP al momento: el del banco (parámetro 21 + banco) o, con TEMPO SEL = PROJECT, el del proyecto (0A) */
   V.liveTempo = function (P, bank, bpm) {
     if (!V.liveTarget(P) || !(bpm >= 40 && bpm <= 200)) return;
-    var d = V.d; return live('tempo del banco ' + M.BANKS[bank], function () {
-      return d.op(function () { return d.setParam(0x21 + bank, 0xFFFF, Math.round(bpm * 100)); }).then(function () { if (P.spInfo && P.spInfo.tempos) P.spInfo.tempos[bank] = bpm; });
+    var d = V.d, proj = P.tempo && P.tempo.sel === 'project';
+    return live(proj ? 'tempo del proyecto' : 'tempo del banco ' + M.BANKS[bank], function () {
+      return d.op(function () { return d.setParam(proj ? 0x0A : 0x21 + bank, 0xFFFF, Math.round(bpm * 100)); }).then(function () {
+        if (!P.spInfo) return;
+        if (proj) P.spInfo.project = bpm; else if (P.spInfo.tempos) P.spInfo.tempos[bank] = bpm;
+      });
     });
+  };
+  V.liveTempoSel = function (P, sel) {
+    if (!V.liveTarget(P)) return;
+    var d = V.d; return live('TEMPO SEL', function () {
+      return d.op(function () { return d.setParam(0x0B, 0xFFFF, sel === 'project' ? 1 : 0); }).then(function () { if (P.spInfo) P.spInfo.sel = sel; });
+    });
+  };
+  /* El tempo cambiado en la propia SP (llega en el aviso 7D o al leer los ajustes) pasa a la app */
+  V.onTempoFromSp = null;                          // lo pone la interfaz: function (cambios)
+  V.tempoFromWords = function (P, words) {
+    if (!P || !P.spInfo || !words || words.length < 22 || !V.liveTarget(P)) return null;
+    var tb = [], any = false;
+    for (var b = 0; b < 10; b++) { var raw = (words[12 + b] >>> 1) & 0xFFFF; if (raw) any = true; tb.push(raw / 100); }
+    if (!any) return null;                         // aviso sin ajustes
+    var pv = (words[0] & 0xFFFF) / 100, sel = ((words[0] >>> 16) & 1) ? 'project' : 'bank', T = M.ensureTempo(P), ch = [];
+    for (b = 0; b < 10; b++) {
+      if (!(tb[b] >= 20) || !P.spInfo.tempos || Math.abs((P.spInfo.tempos[b] || 0) - tb[b]) < 0.005) continue;
+      P.spInfo.tempos[b] = tb[b]; T.banks[b] = tb[b]; ch.push('banco ' + M.BANKS[b] + ' ' + SPL.fmtBpm(tb[b]));
+    }
+    if (pv >= 20 && Math.abs((P.spInfo.project || 0) - pv) >= 0.005) { P.spInfo.project = pv; T.project = pv; ch.push('proyecto ' + SPL.fmtBpm(pv)); }
+    if (P.spInfo.sel && P.spInfo.sel !== sel) { P.spInfo.sel = sel; T.sel = sel; ch.push('TEMPO SEL ' + (sel === 'project' ? 'PROJECT' : 'BANK')); }
+    if (!ch.length) return null;
+    M.syncTempos(P);
+    SPL.step('Tempo cambiado en la SP: ' + ch.join(', '));
+    if (V.onTempoFromSp) V.onTempoFromSp(ch);
+    return ch;
   };
 
   /* ---------- guardar los patrones en la SP ----------
@@ -287,12 +326,13 @@
     var Q = SPL.sp, out = { write: [], remove: [], keep: [], tempos: {} };
     P.patterns.forEach(function (pat) { (Q.patEdited(pat) ? out.write : out.keep).push(pat.id); });
     (P.spPatIds || []).forEach(function (id) { if (!P.patterns.some(function (p) { return p.id === id; })) out.remove.push(id); });
-    var seen = {};
-    P.patterns.slice().sort(function (a, b) { return M.cmpId(a.id, b.id); }).forEach(function (pat) {
-      var b = M.BANKS.indexOf(pat.id[0]); if (seen[b]) return; seen[b] = 1;
-      var cur = P.spInfo && P.spInfo.tempos ? P.spInfo.tempos[b] : null;
-      if (cur == null || Math.abs(cur - pat.bpm) > 0.005) out.tempos[b] = pat.bpm;
-    });
+    var T = M.ensureTempo(P), si = P.spInfo || {};
+    for (var b = 0; b < 10; b++) {                 // los 10 tempos de banco (A y F, B y G… cada uno el suyo)
+      var cur = si.tempos ? si.tempos[b] : null;
+      if (cur == null || Math.abs(cur - T.banks[b]) > 0.005) out.tempos[b] = T.banks[b];
+    }
+    if (si.project == null || Math.abs(si.project - T.project) > 0.005) out.project = T.project;
+    if ((si.sel || 'bank') !== T.sel) out.sel = T.sel;
     return out;
   };
   V.saveToSp = async function (P, prog) {
@@ -330,8 +370,12 @@
       if (inf && inf.words) for (var wi = 0; wi < 28; wi++) dv.setUint32(0x10 + wi * 4, inf.words[wi] >>> 0, false);
       Object.keys(plan.tempos).forEach(function (b) {
         var at = 0x40 + 4 * Number(b), w = dv.getUint32(at, false);
-        dv.setUint32(at, ((Math.round(plan.tempos[b] * 100) & 0xFFFF) << 1 | (w & 1)) >>> 0, false);
+        dv.setUint32(at, ((w & ~0x1FFFE) | ((Math.round(plan.tempos[b] * 100) & 0xFFFF) << 1)) >>> 0, false);
       });
+      if (plan.project != null || plan.sel) {      // palabra 0: tempo del proyecto (bits 0–15) y TEMPO SEL (bit 16)
+        var w0 = dv.getUint32(0x10, false), pv = plan.project != null ? plan.project : (w0 & 0xFFFF) / 100, sv = plan.sel ? (plan.sel === 'project' ? 1 : 0) : (w0 >>> 16) & 1;
+        dv.setUint32(0x10, ((w0 & ~0x1FFFF) | (Math.round(pv * 100) & 0xFFFF) | (sv << 16)) >>> 0, false);
+      }
       files.unshift(['PADCONF.BIN', pc]);
       var notes = 0, lost = 0, kept = {};
       P.patterns.forEach(function (pat) {
@@ -354,8 +398,14 @@
       // ya está en la SP: lo guardado pasa a ser el punto de partida
       P.patterns.forEach(function (pat) { if (pat.sp || pat._ptn) { pat.sp = pat.sp || { file: Q.patFile(pat.id), extra: [] }; pat.sp.sig = Q.patSig(pat); pat.sp.ticks = Math.round(pat.beats * 480); pat.sp.tsNum = pat.tsNum; delete pat._ptn; } });
       P.spPatIds = P.patterns.map(function (p) { return p.id; });
-      if (P.spInfo) Object.keys(plan.tempos).forEach(function (b) { P.spInfo.tempos[b] = plan.tempos[b]; });
+      if (P.spInfo) {
+        P.spInfo.tempos = P.spInfo.tempos || [];
+        Object.keys(plan.tempos).forEach(function (b) { P.spInfo.tempos[b] = plan.tempos[b]; });
+        if (plan.project != null) P.spInfo.project = plan.project;
+        if (plan.sel) P.spInfo.sel = plan.sel;
+      }
       V.st = await d.op(function () { return d.status(); });
+      try { V.info = await d.projectInfo(p0); } catch (e) { }
       prog(1, 'Guardado en la SP');
       SPL.step('Proyecto ' + (p0 + 1) + ' guardado en la SP: ' + plan.write.length + ' patrón(es) escrito(s), ' + plan.remove.length + ' borrado(s)');
       return { plan: plan, notes: notes, lostExtra: lost, files: files.length };
@@ -402,9 +452,9 @@
     prog = prog || function () { };
     var Q = SPL.sp, pc = new Uint8Array(52000), dv = new DataView(pc.buffer), files = [];
     pc.set(PC_HEAD, 0);
-    var tempos = []; for (var b = 0; b < 10; b++) tempos[b] = P.spInfo && P.spInfo.tempos && P.spInfo.tempos[b] ? P.spInfo.tempos[b] : 90;
-    P.patterns.slice().sort(function (x, y) { return M.cmpId(x.id, y.id); }).forEach(function (pat) { var b = M.BANKS.indexOf(pat.id[0]); if (!tempos.set) tempos.set = {}; if (!tempos.set[b]) { tempos.set[b] = 1; tempos[b] = pat.bpm; } });
+    var T = M.ensureTempo(P), tempos = T.banks.slice(0, 10), b;
     PC_SET.forEach(function (v, i) { dv.setUint32(0x10 + i * 4, v, false); });
+    dv.setUint32(0x10, ((Math.round(SPL.clamp(T.project, 40, 200) * 100) & 0xFFFF) | ((T.sel === 'project' ? 1 : 0) << 16)) >>> 0, false);
     for (b = 0; b < 10; b++) dv.setUint32(0x10 + (12 + b) * 4, (Math.round(SPL.clamp(tempos[b], 40, 200) * 100) & 0xFFFF) << 1, false);
     var nm = asciiName(name || P.name || 'SP LIVE HEAD', 31); for (var c = 0; c < 31; c++) pc[0x80 + c] = c < nm.length ? nm.charCodeAt(c) : 0x20;
     for (var i = 0; i < 160; i++) {
@@ -498,6 +548,7 @@
     P.patterns.forEach(function (pat) { pat.sp = { file: Q.patFile(pat.id), ticks: Math.round(pat.beats * 480), tsNum: pat.tsNum, tsCode: Q.TS_CODE[pat.tsNum] || 0, extra: (pat.sp && pat.sp.ticks === Math.round(pat.beats * 480) && pat.sp.extra) || [], sig: Q.patSig(pat) }; });
     P.spPatIds = P.patterns.map(function (p) { return p.id; });
     P.spInfo = P.spInfo || {}; P.spInfo.tempos = built && built.tempos ? built.tempos.slice(0, 10) : (P.spInfo.tempos || []);
+    if (P.tempo) { P.spInfo.project = P.tempo.project; P.spInfo.sel = P.tempo.sel; }
     changed();
   };
 
