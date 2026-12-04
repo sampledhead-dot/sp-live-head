@@ -26,6 +26,7 @@
     var d = await s.connect(function (m) { console.log('[SP] ' + m); });
     V.d = d; V.kind = d.kind || '';
     d.onLost = function (why) { SPL.toast('SP-404MK2: ' + why, 'warn'); V.d = null; changed(); };
+    d.onGlitch = function (why) { SPL.step('SP: aviso en la línea USB (' + why + '); la conexión sigue'); };
     function onSt(st, pushed) {
       if (V.restoring) { V.st = st; return; }
       var old = V.st; V.st = st; follow(st, pushed);
@@ -114,13 +115,25 @@
 
   /* Abre el proyecto N (1–16) de la SP en la app. Si es el proyecto actual de la SP, los ajustes de los pads se leen en vivo. */
   V.openSeq = 0;
+  /* Reintentar una lectura si falla sin perder la conexión (p. ej. la SP manda «Break» mientras carga un proyecto) */
+  async function again(fn, what) {
+    for (var k = 0; ; k++) {
+      try { return await fn(); }
+      catch (e) {
+        if (e.cancelled || k >= 2 || !V.connected()) throw e;
+        SPL.step('SP: reintento ' + (k + 1) + ' (' + what + '): ' + (e.message || e));
+        await new Promise(function (r) { setTimeout(r, 900); });
+      }
+    }
+  }
+  V.again = again;
   V.openProject = async function (n, onProg) {
     var d = V.d; if (!V.connected()) throw new Error('La SP-404MK2 no está conectada');
     var seq = ++V.openSeq;
     function alive() { if (seq !== V.openSeq) { var e = new Error('Apertura cancelada: la SP ha cambiado de proyecto'); e.cancelled = true; throw e; } }
     var base = S4().projPath(n), prog = onProg || function () { };
     prog(0, 'Leyendo la lista de archivos…');
-    var files = await d.walk(base);
+    var files = await again(function () { return d.walk(base); }, 'lista de archivos');
     if (!files.some(function (f) { return /\/PADCONF\.BIN$/i.test(f.path); })) throw new Error('El proyecto ' + n + ' está vacío en la SP (no tiene PADCONF.BIN).');
     var cache = {}, done = 0, total = 0;
     files.forEach(function (f) { total += f.size || 0; });
@@ -128,7 +141,7 @@
       return { path: f.path.slice(base.length + 1), size: f.size, read: async function () {
         if (cache[f.path]) return cache[f.path];
         alive();
-        var u = await d.readFile(f.path, function (a) { prog(Math.min(0.99, (done + a) / Math.max(1, total)), 'Bajando ' + f.path.split('/').pop() + '…'); });
+        var u = await again(function () { return d.readFile(f.path, function (a) { prog(Math.min(0.99, (done + a) / Math.max(1, total)), 'Bajando ' + f.path.split('/').pop() + '…'); }); }, f.path.split('/').pop());
         done += u.length; cache[f.path] = u; return u;
       } };
     });
@@ -136,7 +149,7 @@
     var opts = { name: (V.info && V.info.names && V.info.names[n - 1]) || ('PROJECT_' + n) };
     if (V.st && V.st.project === n - 1) {
       prog(0.01, 'Leyendo los pads tal como están en la SP…');
-      var live = await d.livePads(function (i) { if (i % 16 === 15) prog(0.01, 'Leyendo pads… ' + (i + 1) + '/160'); });
+      var live = await again(function () { return d.livePads(function (i) { if (i % 16 === 15) prog(0.01, 'Leyendo pads… ' + (i + 1) + '/160'); }); }, 'pads');
       try { V.info = await d.projectInfo(n - 1); } catch (e) { console.warn('[SP] ajustes', e); }   // tempos al día
       opts.live = { words: live.words, names: live.names, tempos: V.info ? V.info.tempos : null, setWords: V.info ? V.info.words : null };
     }

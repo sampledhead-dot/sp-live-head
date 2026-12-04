@@ -98,7 +98,8 @@
   U.openFile = openFile;
 
   async function loadProject(P) {
-    SPL.partial = { pistas: P.tracks.length, patrones: P.patterns.length, pads: P.pads.length, avisos: P.warnings.length, origen: P.origin };
+    SPL.partial = { pistas: P.tracks.length, patrones: P.patterns.length, pads: P.pads.length, conMuestra: P.pads.filter(M.hasSound).length, avisos: P.warnings.length, origen: P.origin,
+      textoAvisos: P.warnings.slice(0, 12).map(function (w) { return String(w).slice(0, 200); }) };
     SPL.step('Cargando muestras');
     S.P = P; S.sel.clear(); SPL.edit.reset(); SPL.modified = false; S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
     await SPL.audio.prepareAll(P, function (n, tot) { status('Cargando muestras… ' + n + '/' + tot); });

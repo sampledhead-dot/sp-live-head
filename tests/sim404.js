@@ -178,4 +178,40 @@
       isOpen: function () { return !!sim; }
     };
   };
+  /* Puerto Web Serial falso (como el del ordenador) con la SP simulada. sim.breakNext = n: tras n bytes enviados a la app, la lectura
+     falla con BreakError (como la SP real al cambiar de proyecto); el puerto sigue abierto y port.readable es un flujo nuevo. */
+  root.installFakeSerial = function (setup) {
+    var sim = null, ctrl = null, readable = null;
+    function mk() {
+      readable = new ReadableStream({ start: function (c) { ctrl = c; } });
+      return readable;
+    }
+    var port = {
+      getInfo: function () { return { usbVendorId: 0x0582, usbProductId: 0x02E7 }; },
+      open: function () { sim = root.__sim = new Sim({ project: 2 }); if (setup) setup(sim); mk();
+        sim.onData = function (u8) {
+          if (sim.breakNext != null) {
+            if (u8.length > sim.breakNext) {
+              var head = u8.subarray(0, sim.breakNext); sim.breakNext = null; sim.breaks = (sim.breaks || 0) + 1;
+              if (head.length) ctrl.enqueue(new Uint8Array(head));
+              var e = new Error('Break received'); e.name = 'BreakError'; var old = ctrl; mk(); old.error(e);   // lo que quedaba se pierde
+              return;
+            }
+            sim.breakNext -= u8.length;
+          }
+          if (sim.dropAt != null) {                // se pierden bytes una vez (como un desbordamiento sin aviso)
+            if (u8.length > sim.dropAt) { var at = sim.dropAt, n = Math.min(100, u8.length - at), keep = new Uint8Array(u8.length - n); keep.set(u8.subarray(0, at)); keep.set(u8.subarray(at + n), at); u8 = keep; sim.dropAt = null; sim.drops = (sim.drops || 0) + 1; }
+            else sim.dropAt -= u8.length;
+          }
+          var ck = sim.chunk || u8.length || 1;    // el Mac entrega trozos pequeños (64 B)
+          for (var o = 0; o < u8.length; o += ck) ctrl.enqueue(new Uint8Array(u8.subarray(o, o + ck)));
+        };
+        return Promise.resolve(); },
+      setSignals: function () { return Promise.resolve(); },
+      get readable() { return readable; },
+      writable: new WritableStream({ write: function (u8) { sim.write(new Uint8Array(u8)); } }),
+      close: function () { return Promise.resolve(); }
+    };
+    Object.defineProperty(root.navigator, 'serial', { configurable: true, value: { getPorts: function () { return Promise.resolve([port]); }, requestPort: function () { return Promise.resolve(port); } } });
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.21 (04-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.22 (04-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -75,6 +75,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 7. Versión común AA.MM.N: la sube `SH-apps/scripts/version.py` (`js/core.js` y el nombre de caché de `sw.js`).
 8. Licencia GPL-3.0 (por `sp404link.js` de TonoPad / SparkyMK2). MP3: LAME (lamejs, LGPL), mantener el aviso.
 9. Entrega: zip numerado + standalone (`node tools/build-standalone.js`) + informe .txt automático + esta hoja.
+10. **Web Serial (programa de Mac/Windows)**: los errores de línea `BreakError`, `FramingError`, `ParityError` y `BufferOverrunError` no cortan la conexión: se toma un lector nuevo, se anota «aviso en la línea USB» y lo que estaba en curso se repite (`again`, hasta 3 veces). El decodificador USB es un búfer circular que valida las cabeceras (longitud y canal) y se vacía al agotar una espera. Toda lectura de archivo comprueba que llegan exactamente los bytes pedidos; si no, se repite (nunca se devuelve una muestra corta).
 
 ## Pruebas (`python3 tests/<archivo>.py`; necesitan los zips de prueba en /tmp y el conversor en /home/claude/scripts)
 - `sp_import.py`: 4 proyectos de la SP abiertos (zip y carpeta) y exportados a Live = conversor de Python (escenas, pistas, pads, modos, 593 notas, WAV byte a byte) + validador.
@@ -94,9 +95,11 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `tempo.py`: 10 tempos leídos (A 75,3 · B 90 · C 90,6 · F 90), editar = todo el banco (F no cambia), deshacer, Live por escena, copiar a otro banco (vacío o con patrones), `.splive`, proyecto antiguo con tempos mezclados, TEMPO SEL = PROJECT (app y archivo de la SP), PADCONF generado, y por USB: banco A, F intacto, TEMPO SEL y tempo del proyecto a la SP, tempo cambiado en la SP (aviso 7D) → app, guardar en la SP.
 - `rename.py`: «Mis proyectos» (renombrar sin abrir, el abierto, acentos, el contenido se conserva), proyecto abierto (tocar el nombre, ☰, sin guardar, nombre vacío), en el móvil, y por USB: la SP sin acentos (comando 35 y PADCONF), hueco vacío desactivado, otro proyecto (la SP cambia a él).
 - `spsend.py` (móvil): seguir con la SP en pantalla de ajustes, línea en vivo y golpes en el informe; «⬆ A la SP» en «Mis proyectos» → hueco vacío (7) y sustituir (3, aviso, segundo toque, copia) con ☰.
+- `serialbreak.py`: puerto Web Serial falso (como el programa de Mac): Break a mitad del PADCONF al cambiar de proyecto (la conexión sigue, proyecto 7 entero, reintento en el informe), trozos de 64 B con 100 bytes perdidos a mitad de una muestra (las 20 muestras idénticas byte a byte, reintento, < 3 s), Break suelto y desconectar.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
-## Límites conocidos (26.12.21)
+## Límites conocidos (26.12.22)
+- **Web Serial en el Mac** (informes del 04-12): el Break, los trozos pequeños y los bytes perdidos se han probado con un puerto simulado, no con la SP real en el Mac.
 - **CHROMATIC con el 0 en otro pad que no sea el 5**: que b3 siga al pad del 0 sale de «demo sh 2» (0 en el pad 9), sin una prueba hecha a propósito; b3 = 152 en «demo sh» (fuera de las 16 teclas) sin explicar.
 - **Seguir a la SP en el móvil** (informe del usuario 04-12, APK, firmware 5.50): en el informe el byte del pad (5) no cambió nunca y no se vieron golpes; puede ser que en el firmware 5.50 el estado no diga el pad tocado (SparkyMK2 lo confirmó con el 5.52). La línea «Recibiendo de la SP» y el informe nuevo lo aclararán.
 - **Efectos de la SP sobre el audio de la app** (informe del usuario 04-12): el audio del móvil entra en la SP como entrada externa por USB (EXT SOURCE; su bus se elige con REMAIN + EXT SOURCE: BUS 1, BUS 2 o DRY, manual v5.50). Con otras apps los efectos se aplican y con la app no; la app no cambia nada de eso. Sospecha: la sesión USB de la app (modo remoto de la SP, «MKII EXIT»). Pendiente de la prueba del usuario (Desconectar en la ventana de la SP y volver a reproducir).
@@ -117,6 +120,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.22** (04-12-2026) — **Conexión USB en el ordenador (Web Serial)**: un «Break received» de la SP ya no corta la conexión (se sigue con un lector nuevo y se repite la lectura); decodificador USB nuevo (búfer circular, unas 20 veces más rápido con los trozos pequeños del Mac: abrir un proyecto tardaba casi 2 minutos); una lectura con bytes perdidos se detecta y se repite (antes una muestra podía quedarse corta sin avisar o perderse); el informe de error incluye los textos de los avisos.
 - **26.12.21** (04-12-2026) — **16 VELOCITY como en la SP** (foto de la pantalla del usuario): los valores suben desde abajo a la izquierda (pad 13 = 1 … pad 4 = 127), como CHROMATIC; antes iban de 127 en el pad 1 a 1 en el pad 16.
 - **26.12.20** (04-12-2026) — **CHROMATIC como en la SP** (informe del usuario con foto de la pantalla: el bajo enviado a la SP sonaba distinto): la escala de la app tenía otra disposición (pad 1 = −4 … pad 16 = +11) y la tecla se escribía 4 semitonos baja para la SP. Ahora los 16 pads son los de la SP (desde abajo a la izquierda, pad 5 = 0), «0 en el pad N» como el ajuste de la SP, y b3 = 133 + posición (141 = tono original con el 0 en el pad 5) al leer y al escribir. Conversores de Python corregidos igual.
 - **26.12.19** (04-12-2026) — Informe del usuario desde el móvil: **enviar a la SP** un proyecto de «Mis proyectos» («⬆ A la SP») o el abierto (☰ › Exportar), eligiendo hueco vacío o sustituyendo con aviso y copia; **seguir a la SP** también cuando enseña una pantalla de ajustes, con una línea en vivo de lo que llega de la SP y los golpes en el informe.
