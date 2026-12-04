@@ -1041,7 +1041,72 @@
     var H = SHC(); if (!H) { SPL.toast('Falta sh-core: no se puede enviar a otras apps', 'warn'); return; }
     H.ui.sendSheet({ from: ME, kinds: items.map(function (i) { return i.kind; }), count: items.length, getItems: async function () { return items; } });
   }
+  /* 26.12.17: paquete «sonidos + secuencia» (sh-core 1.8.1) de SampledHead App (generadores, banco del sampler) o CrazyHead:
+     cada grupo de sonidos (batería, bajo, teclas…) va a un banco de pads libre y la secuencia a un patrón nuevo, con el tempo
+     que trae. Bajo y teclas llegan en GATE (la nota manda en la duración). */
+  async function acceptPack(list) {
+    var P = S.P, notesIt = list.filter(function (x) { return x.kind === 'notes'; })[0], sounds = list.filter(function (x) { return x.wav; });
+    var info = (notesIt || sounds[0] || {}).meta || {}, pk = info.pack || {};
+    if (!P) { await loadProject(M.newProject(pk.name || 'Recibido de otras apps')); P = S.P; }
+    var roles = []; sounds.forEach(function (x) { var r = (x.meta && x.meta.role) || 's'; if (roles.indexOf(r) < 0) roles.push(r); });
+    var used = {}, bankOf = {}, free = SPL.BANKS.filter(function (b) { for (var i = 0; i < 16; i++) { var pd = P.padById[SPL.padLabel(b, i)]; if (pd && M.hasSound(pd)) return false; } return true; });
+    // cada grupo necesita bancos enteros libres (16 pads por banco)
+    for (var r = 0; r < roles.length; r++) {
+      var g0 = sounds.filter(function (x) { return ((x.meta && x.meta.role) || 's') === roles[r]; }),
+        n = g0.some(function (x) { return x.meta && x.meta.pos; }) ? 1 + Math.max.apply(null, g0.map(function (x) { return x.meta.slot | 0; })) : g0.length, need = Math.ceil(n / 16), got = [];
+      for (var k = 0; k < free.length && got.length < need; k++) if (!used[free[k]]) { got.push(free[k]); used[free[k]] = 1; }
+      if (got.length < need) { SPL.toast('No quedan bancos de pads libres para «' + (pk.name || 'lo recibido') + '»: libera un banco o crea un proyecto nuevo', 'warn'); return false; }
+      bankOf[roles[r]] = got;
+    }
+    var slotPad = {};   // slot → id del pad
+    for (var r2 = 0; r2 < roles.length; r2++) {
+      var role = roles[r2], grp = sounds.filter(function (x) { return ((x.meta && x.meta.role) || 's') === role; })
+        .sort(function (a, b) { return (a.meta.slot | 0) - (b.meta.slot | 0); });
+      for (var j = 0; j < grp.length; j++) {
+        var it = grp[j], at = it.meta && it.meta.pos ? (it.meta.slot | 0) : j, id = SPL.padLabel(bankOf[role][Math.floor(at / 16)] || bankOf[role][0], at % 16);   // pos: el mismo pad que en el banco de origen
+        var nm = String((it.meta && it.meta.label) || it.name || 'audio').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
+        var pad = await loadAudioIntoPad(id, new File([it.wav], nm + '.wav', { type: 'audio/wav' }));
+        if (pad) { pad.name = nm.slice(0, 23); if (it.meta && it.meta.gate) pad.gate = true; }
+        if (it.meta && (it.meta.ref != null || it.meta.slot != null)) slotPad[it.meta.ref != null ? it.meta.ref : it.meta.slot] = id;
+      }
+    }
+    var msg = sounds.length + ' sonido(s) en ' + roles.map(function (r) { return bankOf[r].join('/'); }).join(', ');
+    if (notesIt && notesIt.notes && notesIt.notes.length) {
+      var pb = bankOf[roles[0]] ? bankOf[roles[0]][0] : 'A', pid = null;
+      var emptyPat = function (x) { return x && !Object.keys(x.clips || {}).some(function (k) { return (x.clips[k] || []).length; }); };
+      [pb].concat(SPL.BANKS).some(function (b) { for (var i = 1; i <= 16; i++) { var c = b + String(i).padStart(2, '0'), ex = M.patternById(P, c); if (!ex || (emptyPat(ex) && ex.isNew)) { pid = c; return true; } } return false; });
+      if (pid && M.patternById(P, pid)) M.deletePattern(P, M.patternById(P, pid));   // el patrón vacío de un proyecto nuevo se aprovecha
+      if (!pid) { SPL.toast('No quedan patrones libres: los sonidos se han cargado sin la secuencia', 'warn'); }
+      else {
+        var hadPats = P.patterns.some(function (x) { return x.id[0] === pid[0] && x.id !== pid; });
+        var pat = M.newPattern(P, pid, null), bpm = notesIt.bpm || 90;
+        if (!hadPats) M.setTempo(P, pid[0], bpm);
+        else if (Math.abs(M.tempoOf(P, pid[0]) - bpm) > .01) SPL.toast('El banco de patrones ' + pid[0] + ' va a ' + M.tempoOf(P, pid[0]) + ' BPM; la secuencia venía a ' + bpm + ' (en la SP el tempo es del banco)', 'warn');
+        pat.beats = Math.max(1, Math.round((info.beats || 8) * 1000) / 1000);
+        var cnt = 0;
+        notesIt.notes.forEach(function (x) {
+          var id2 = slotPad[x.p]; if (!id2) return;
+          var b = id2[0], k = M.padNote(Number(id2.slice(1)) - 1);
+          (pat.clips[b] = pat.clips[b] || []).push({ t: Math.max(0, x.t), d: Math.max(.05, x.d || .25), v: Math.max(1, Math.min(127, Math.round(x.v || 100))), k: k });
+          cnt++;
+        });
+        Object.keys(pat.clips).forEach(function (b) { pat.clips[b].sort(function (a, c) { return a.t - c.t; }); });
+        M.tracks(P); selectPattern(pat);
+        msg += ' · patrón ' + pid + ' con ' + cnt + ' notas a ' + M.tempoOf(P, pid[0]) + ' BPM';
+      }
+    }
+    SPL.modified = true; fullRefresh();
+    SPL.toast('Recibido de ' + (pk.from || (list[0] && list[0].from) || 'otra app') + ': ' + msg, 'ok');
+    SPL.step && SPL.step('Paquete recibido: ' + msg);
+    return true;
+  }
   async function acceptItems(items) {
+    var packs = {}, rest = [];
+    items.forEach(function (it) { var k = it.meta && it.meta.pack && it.meta.pack.id; if (k) (packs[k] = packs[k] || []).push(it); else rest.push(it); });
+    var any = false;
+    for (var key in packs) if (await acceptPack(packs[key])) any = true;
+    if (!rest.length) return any;
+    items = rest;
     if (!S.P) await loadProject(M.newProject('Recibido de otras apps'));
     var P = S.P, start = S.padId && !P.padById[S.padId] ? S.padId : null, used = 0;
     for (var k = 0; k < items.length; k++) {
@@ -1053,7 +1118,7 @@
       used++;
     }
     if (used) SPL.toast(used + ' audio(s) cargados en pads', 'ok');
-    return used > 0;
+    return used > 0 || any;
   }
   var menu = null;
   function setupMenu() {
@@ -1073,7 +1138,7 @@
       exportar: [it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
-      apps: { kinds: ['pad', 'loop'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
+      apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
         extra: [it('Enviar el patrón (audio) a otra app…', '🔁', async function () { var x = await patternItem(); if (x) sendItems([x]); }, null, has)] },
       ayuda: [it('Avisos del proyecto', '⚠', function () { $('btn-warn').click(); }, null, has)],

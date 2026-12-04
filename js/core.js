@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var SPL = window.SPL = {
-    version: '26.12.16',
+    version: '26.12.17',
     app: 'SP Live Head',
     opts: {},          // opciones elegidas (se vuelcan en el informe)
     file: null,        // {name,size,type} del archivo abierto (nunca su contenido)

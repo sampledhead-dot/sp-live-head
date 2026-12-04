@@ -1,4 +1,4 @@
-/* sh-core.js — base común de las apps de Sampled Head (v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
+/* sh-core.js — base común de las apps de Sampled Head (v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
  * Copia de este archivo en cada app (no editar allí: se edita en SH-apps/sh-core y se reparte con
  * `node sh-core/sync.js`).
  *
@@ -19,11 +19,16 @@
  * programas. Cada app tiene su buzón «v2:in:<id>» con una lista de elementos:
  *   { id, name, from, ts, kind:'pad'|'loop'|'stem'|'phrase'|'notes'|'kit', wav:ArrayBuffer|null, sr, secs,
  *     bpm?, key?, notes?:[{t,d,p,v}], meta?:{} }
+ *  1.8.1 · Paquete «sonidos + secuencia» (lo recibe SP Live Head): varios elementos con el mismo meta.pack = {id, name, n}.
+ *     Sonidos: kind 'pad' con meta.slot (0…), meta.role ('d' batería · 'b' bajo · 'k' teclas · 's' sampler · 'c' chops),
+ *     meta.label, meta.gate (true = suena mientras dura la nota), meta.pos (true = slot es el número de pad dentro de su grupo:
+ *     0–15 primer banco, 16–31 segundo) y meta.ref (a qué se refieren las notas si no es slot). Secuencia: un elemento kind 'notes' sin audio con bpm y
+ *     notes:[{t, d, p, v}] (t y d en pulsos, p = slot, v = 1…127) y meta.beats (largo del patrón en pulsos).
  */
 (function (G) {
   'use strict';
   if (G.SH && G.SH.core) return;
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const BASE = 'https://sampledhead-dot.github.io/';
   const D = G.shDesktop || null;                 // API del envoltorio de escritorio (preload), si existe
 
@@ -36,7 +41,7 @@
     { id: 'spb', name: 'Sample Pack Builder', path: 'spb-head/', takes: ['stem', 'loop'], desc: 'Hacer un pack de samples' },
     { id: 'tuner', name: 'SampledHead Tuner', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Acordes y línea de bajo' },
     { id: 'tonopad', name: 'TonoPad', path: 'Tono-Pad/', takes: ['stem', 'loop', 'pad', 'notes'], desc: 'Tono, escala y pads afinados' },
-    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase'], desc: 'Proyectos de la SP-404MK2: editar, USB y Ableton Live' }
+    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MK2: editar, USB y Ableton Live' }
   ];
   APPS.forEach(a => { a.url = BASE + a.path; });
   const appById = id => APPS.find(a => a.id === id) || null;
@@ -545,24 +550,34 @@
     async receiveSheet(me, onTake, items) {
       items = items || await bridge.inbox(me);
       if (!items.length) return false;
-      const { sh, close } = sheet('Recibido de otras apps', items.length + ' elemento' + (items.length === 1 ? '' : 's') + ' en la bandeja');
+      const { sh, close } = sheet('Recibido de otras apps', 'En la bandeja');
       const take = async list => {
         try { const used = await onTake(list); if (used !== false) await bridge.remove(me, list.map(x => x.id)); }
         catch (e) { console.error(e); alert('No se pudo cargar: ' + (e && e.message || e)); }
       };
-      items.slice().reverse().forEach(it => {
+      // 1.8.1: un paquete (sonidos + secuencia) se enseña y se carga junto, en una sola fila
+      const rows = [], packs = {};
+      items.forEach(it => { const k = it.meta && it.meta.pack && it.meta.pack.id; if (!k) { rows.push([it]); return; } if (!packs[k]) rows.push(packs[k] = []); packs[k].push(it); });
+      rows.slice().reverse().forEach(grp => {
+        const it = grp[0], pk = grp.length > 1 || (it.meta && it.meta.pack) ? (it.meta && it.meta.pack) || {} : null;
         const row = el('div', 'shc-row'), info = el('div'), src = appById(it.from);
-        info.appendChild(el('b', null, it.name));
-        info.appendChild(el('small', null, (KIND[it.kind] || it.kind) + ' · de ' + (src ? src.name : it.from) +
-          (it.secs ? ' · ' + it.secs.toFixed(1) + ' s' : '') + (it.bpm ? ' · ' + Math.round(it.bpm) + ' BPM' : '') + (it.notes ? ' · ' + it.notes.length + ' notas' : '')));
-        const b = el('button', 'shc-b pri', 'Cargar'); b.onclick = async () => { b.disabled = true; await take([it]); row.remove(); if (!sh.querySelector('.shc-row')) close(); };
+        if (pk) {
+          const nS = grp.filter(x => x.wav).length, nt = grp.filter(x => x.kind === 'notes')[0];
+          info.appendChild(el('b', null, pk.name || it.name));
+          info.appendChild(el('small', null, nS + ' sonido' + (nS === 1 ? '' : 's') + (nt ? ' + secuencia (' + nt.notes.length + ' notas' + (nt.bpm ? ', ' + Math.round(nt.bpm * 10) / 10 + ' BPM' : '') + ')' : '') + ' · de ' + (src ? src.name : it.from)));
+        } else {
+          info.appendChild(el('b', null, it.name));
+          info.appendChild(el('small', null, (KIND[it.kind] || it.kind) + ' · de ' + (src ? src.name : it.from) +
+            (it.secs ? ' · ' + it.secs.toFixed(1) + ' s' : '') + (it.bpm ? ' · ' + Math.round(it.bpm) + ' BPM' : '') + (it.notes ? ' · ' + it.notes.length + ' notas' : '')));
+        }
+        const b = el('button', 'shc-b pri', 'Cargar'); b.onclick = async () => { b.disabled = true; await take(grp); row.remove(); if (!sh.querySelector('.shc-row')) close(); };
         row.appendChild(info); row.appendChild(b); sh.appendChild(row);
       });
       const foot = el('div', 'shc-foot');
       const all = el('button', 'shc-b pri', 'Cargar todo'); all.onclick = async () => { all.disabled = true; await take(items); close(); };
       const del = el('button', 'shc-b', 'Vaciar bandeja'); del.onclick = async () => { await bridge.remove(me, null); close(); };
       const later = el('button', 'shc-b', 'Más tarde'); later.onclick = close;
-      foot.appendChild(del); foot.appendChild(later); if (items.length > 1) foot.appendChild(all); sh.appendChild(foot);
+      foot.appendChild(del); foot.appendChild(later); if (rows.length > 1) foot.appendChild(all); sh.appendChild(foot);
       return true;
     },
     sheet,
