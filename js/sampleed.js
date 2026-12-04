@@ -59,7 +59,7 @@
       }
       return out;
     }
-    var drawPos = -1;
+    var drawPos = -1, envOut = function () { };
     function draw() {
       if (!W) size();
       var key = pad.data && pad.data.length + ':' + v().join(':') + ':' + W + ':' + !!pad.buf;
@@ -78,10 +78,46 @@
         g.beginPath(); if (top) { g.moveTo(x - 8, 0); g.lineTo(x + 8, 0); g.lineTo(x, 11); } else { g.moveTo(x - 9, H); g.lineTo(x + 9, H); g.lineTo(x, H - 13); } g.fill();
         g.font = 'bold 11px system-ui'; g.fillText(lab, Math.min(W - 12, Math.max(2, x + 4)), top ? 22 : H - 16);
       }
+      drawEnv();
       mark(pad.start, '#f3efe9', 'S', false); mark(pad.end, '#f3efe9', 'E', false);
       if (pad.loop) mark(pad.loopTop, '#7bd389', 'L', true);
       if (drawPos >= 0) { g.fillStyle = '#ffd27a'; g.fillRect(Math.round(X(drawPos)), 0, 1.5, H); }
       info.textContent = fmtT(pad.end - pad.start, pad.sr) + ' de ' + fmtT(pad.frames, pad.sr) + ' · ' + (pad.sr / 1000) + ' kHz · ' + (pad.ch > 1 ? 'estéreo' : 'mono');
+    }
+    /* ENVELOPE sobre la onda, como la pantalla de la SP (SHIFT + PITCH/SPEED): sube desde S en ATTACK, llano y baja en RELEASE hasta
+       el final de HOLD. Se arrastran sus tres puntos: A (fin de la subida), R (principio de la bajada) y H (dónde acaba lo que suena). */
+    function envGeo() {
+      var sr = pad.sr || 48000, span = Math.max(1, pad.end - pad.start), hold = pad.hold == null ? 100 : SPL.clamp(pad.hold, 1, 100);
+      var len = Math.max(1, Math.round(span * hold / 100)), A = Math.min(len, M.envSec(pad.attack) * sr), R = Math.min(len, M.envSec(pad.release) * sr);
+      var rev = !!pad.reverse && !pad.pingpong, o = rev ? pad.end : pad.start, d = rev ? -1 : 1;     // al revés empieza en E
+      var fA = o + d * A, fH = o + d * len, fR = o + d * Math.max(len - R, Math.min(A, len));
+      return { o: o, d: d, len: len, fA: fA, fR: fR, fH: fH, top: Math.round(H * 0.12), bot: Math.round(H * 0.9), mid: Math.round(H * 0.32) };   // H arriba: a media altura se sigue arrastrando E
+    }
+    function drawEnv() {
+      var G = envGeo(), on = (pad.attack | 0) || (pad.release | 0) || (pad.hold != null && pad.hold < 100);
+      g.save(); g.strokeStyle = on ? '#f3efe9' : 'rgba(243,239,233,.45)'; g.lineWidth = on ? 1.6 : 1; g.setLineDash(on ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X(G.o), G.bot); g.lineTo(X(G.fA), G.top); g.lineTo(X(G.fR), G.top); g.lineTo(X(G.fH), G.bot); g.stroke(); g.setLineDash([]);
+      [['A', G.fA, G.top], ['R', G.fR, G.top], ['H', G.fH, G.mid]].forEach(function (q) {
+        var x = X(q[1]); if (x < -8 || x > W + 8) return;
+        g.fillStyle = '#15110d'; g.fillRect(x - 6, q[2] - 6, 12, 12); g.strokeStyle = '#f3efe9'; g.lineWidth = 1.3; g.strokeRect(x - 6, q[2] - 6, 12, 12);
+        g.fillStyle = '#f3efe9'; g.font = 'bold 9px system-ui'; g.fillText(q[0], x - 3, q[2] + 3);
+      });
+      g.restore();
+    }
+    function nearEnv(x, y) {
+      if (!pad.buf) return null;
+      var G = envGeo(), best = null, bd = 16;
+      [['attack', G.fA, G.top], ['release', G.fR, G.top], ['hold', G.fH, G.mid]].forEach(function (q) {
+        var dx = Math.abs(X(q[1]) - x), dy = Math.abs(q[2] - y); if (dy < (q[0] === 'hold' ? 11 : 16) && dx < bd) { bd = dx; best = q[0]; }
+      });
+      return best;
+    }
+    function envDrag(which, f) {
+      var G = envGeo(), sr = pad.sr || 48000, span = Math.max(1, pad.end - pad.start), k = 127 / (M.ENV_SEC * sr);
+      var fromO = Math.max(0, (f - G.o) * G.d);
+      if (which === 'attack') pad.attack = SPL.clamp(Math.round(Math.min(fromO, G.len) * k), 0, 127);
+      else if (which === 'release') pad.release = SPL.clamp(Math.round(Math.max(0, G.len - fromO) * k), 0, 127);
+      else pad.hold = SPL.clamp(Math.round(fromO / span * 100), 1, 100);
     }
     // arrastrar marcadores (ratón o dedo)
     var drag = null;
@@ -94,7 +130,9 @@
     }
     cv.addEventListener('pointerdown', function (e) {
       if (!pad.buf) return;
-      var r = cv.getBoundingClientRect(), x = e.clientX - r.left, which = near(x);
+      var r = cv.getBoundingClientRect(), x = e.clientX - r.left, ev = nearEnv(x, e.clientY - r.top);
+      if (ev) { drag = { env: ev, before: [pad.attack, pad.hold, pad.release] }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+      var which = near(x);
       if (!which) { which = Math.abs(x - X(pad.start)) < Math.abs(x - X(pad.end)) ? 'start' : 'end'; }
       drag = { which: which, before: snap(pad) };
       cv.setPointerCapture(e.pointerId); move(e); e.preventDefault();
@@ -102,6 +140,7 @@
     function move(e) {
       if (!drag) return;
       var r = cv.getBoundingClientRect(), f = Math.max(0, Math.min(pad.frames, F(e.clientX - r.left)));
+      if (drag.env) { envDrag(drag.env, f); draw(); envOut(); return; }
       if (drag.which === 'start') pad.start = Math.min(f, pad.end - 1);
       else if (drag.which === 'end') pad.end = Math.max(f, pad.start + 1);
       else pad.loopTop = Math.max(pad.start, Math.min(pad.end - 1, f));
@@ -110,7 +149,10 @@
       draw();
     }
     cv.addEventListener('pointermove', move);
-    function up() { if (!drag) return; var d = drag; drag = null; if (d.before.start !== pad.start || d.before.end !== pad.end || d.before.loopTop !== pad.loopTop) h.changed(pad, 'points'); }
+    cv.addEventListener('pointermove', function (e) { if (drag) return; var r = cv.getBoundingClientRect(); cv.style.cursor = nearEnv(e.clientX - r.left, e.clientY - r.top) ? 'ew-resize' : ''; });
+    function up() { if (!drag) return; var d = drag; drag = null;
+      if (d.env) { if (d.before.join() !== [pad.attack, pad.hold, pad.release].join()) { SPL.audio.previewStop(pad, true); h.changed(pad, 'env'); } return; }
+      if (d.before.start !== pad.start || d.before.end !== pad.end || d.before.loopTop !== pad.loopTop) h.changed(pad, 'points'); }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', function (e) {
       if (!pad.buf) return; e.preventDefault();
@@ -163,13 +205,21 @@
     grid.appendChild(row('MUTE GROUP', mg));
     // ENVELOPE como en la SP (SHIFT + PITCH/SPEED; manual v5.50 p. 161): ATTACK y RELEASE 0–127 (127 = 3 s), HOLD 1–100 %
     var secs = function (x) { return x ? (x / 127 * SPL.model.ENV_SEC).toFixed(2).replace('.', ',') + ' s' : '0'; };
-    grid.appendChild(slider('ATTACK', 0, 127, 1, pad.attack | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.attack = x; }, 'env', 0));
-    grid.appendChild(slider('HOLD', 1, 100, 1, pad.hold == null ? 100 : pad.hold, function (x) { return x + ' %'; }, function (x) { pad.hold = x; }, 'env', 100));
-    grid.appendChild(slider('RELEASE', 0, 127, 1, pad.release | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.release = x; }, 'env', 0));
+    var envRows = [
+      slider('ATTACK', 0, 127, 1, pad.attack | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.attack = x; draw(); }, 'env', 0),
+      slider('HOLD', 1, 100, 1, pad.hold == null ? 100 : pad.hold, function (x) { return x + ' %'; }, function (x) { pad.hold = x; draw(); }, 'env', 100),
+      slider('RELEASE', 0, 127, 1, pad.release | 0, function (x) { return x + ' · ' + secs(x); }, function (x) { pad.release = x; draw(); }, 'env', 0)];
+    envRows.forEach(function (r) { grid.appendChild(r); });
+    envOut = function () {               // al arrastrar A/H/R en la onda, los deslizadores lo siguen
+      [[0, pad.attack | 0, secs], [1, pad.hold == null ? 100 : pad.hold, function (x) { return x + ' %'; }], [2, pad.release | 0, secs]].forEach(function (q) {
+        var rr = envRows[q[0]], inp = rr.querySelector('input'), out = rr.querySelector('output'); inp.value = q[1];
+        out.textContent = q[0] === 1 ? q[1] + ' %' : q[1] + ' · ' + secs(q[1]);
+      });
+    };
     var w = pad.spRaw || [];
     if (w.length > 21) {
       var info = el('p', 'hint', 'Otros ajustes de la SP (se conservan al guardar y enviar): efecto del pad ' + (w[6] ? 'sí' : 'no') +
-        ' · BUS FX ' + (w[20] >>> 0) + ' · PAD LINK ' + ((w[19] >>> 0) || 'no') + ' · ROLL ' + (w[21] >>> 0) + '.');
+        ' · bus de efectos ' + (['DRY', 'BUS 1', 'BUS 2'][w[20] >>> 0] || (w[20] >>> 0)) + ' · PAD LINK ' + ((w[19] >>> 0) || 'no') + ' · ROLL ' + (w[21] >>> 0) + '.');
       grid.appendChild(info);
     }
     box.appendChild(grid);

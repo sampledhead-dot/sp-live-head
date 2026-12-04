@@ -170,6 +170,18 @@
       if (live) {
       try { V.info = await d.projectInfo(n - 1); } catch (e) { console.warn('[SP] ajustes', e); }   // tempos al día
       opts.live = { words: live.words, names: live.names, tempos: V.info ? V.info.tempos : null, setWords: V.info ? V.info.words : null };
+      // diagnóstico (informe del usuario 04-12 22:17: ATTACK 0 en la app y 17 en la SP): lo leído en vivo frente a PADCONF.BIN
+      try {
+        var pci = list.filter(function (x) { return /^PADCONF\.BIN$/i.test(x.path); })[0], pb = await pci.read(), pdv = new DataView(pb.buffer, pb.byteOffset, pb.byteLength), nd = 0;
+        for (var qi = 0; qi < 160 && nd < 8; qi++) {
+          var lw = live.words[qi]; if (!lw || !lw[0]) continue;
+          var diffs = [];
+          for (var wk = 3; wk < 31; wk++) { var fv = pdv.getUint32(0xA0 + qi * 172 + wk * 4, false) >>> 0, lv0 = lw[wk] >>> 0; if (fv !== lv0) diffs.push('w' + wk + ' ' + lv0 + '/' + fv); }
+          var idq = M.BANKS[Math.floor(qi / 16)] + String(qi % 16 + 1).padStart(2, '0');
+          SPL.step('SP: ' + idq + ' en vivo w19–26 = ' + lw.slice(19, 27).join(' ') + (diffs.length ? ' · distinto de PADCONF (vivo/archivo): ' + diffs.join(', ') : ' · igual que PADCONF'));
+          nd++;
+        }
+      } catch (e) { }
       }
     }
     opts.onProgress = function (i, n2, id) { prog(Math.min(0.99, done / Math.max(1, total)), 'Muestra ' + id + ' (' + (i + 1) + '/' + n2 + ')'); };

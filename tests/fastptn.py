@@ -121,6 +121,27 @@ with sync_playwright() as p:
     a17 = round(17 / 127 * 3000, 1); r12 = round(12 / 127 * 3000, 1)
     check(any(abs(x - a17) < 1 for x in lv["fi"]) and any(abs(x - r12) < 1 for x in lv["fo"]), "Ableton: fundido de entrada %.0f ms y de salida %.0f ms en el Simpler del A01" % (a17, r12))
     check(lv["back"] == [17, 12], "y al volver a abrir el zip de Live, A01 vuelve con ATTACK 17 y RELEASE 12 (%s)" % lv["back"])
+    print("== Editar la envolvente arrastrando sobre la onda (como en la pantalla de la SP) ==")
+    pg.evaluate("(async () => { const P = await SPL.dev.openProject(9); await SPL.ui.loadProject(P); window.__ok9 = 1; })()")
+    pg.wait_for_function("window.__ok9", timeout=60000)
+    pg.evaluate("document.querySelectorAll('.pad').forEach(b => { if ((b.textContent || '').trim().startsWith('1') && b.textContent.includes('Bass')) b.click(); })")
+    pg.wait_for_timeout(400)
+    st = pg.evaluate("SPL.steps.filter(x => /en vivo w19/.test(x))")
+    check(len(st) > 0, "el informe anota lo que la SP da en vivo para cada pad (%s)" % (st[:1]))
+    pg.evaluate("document.querySelector('#pad-editor .wave canvas').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(200)
+    geo = pg.evaluate("""(() => { const c = document.querySelector('#pad-editor .wave canvas'), r = c.getBoundingClientRect(), pad = SPL.state.P.padById[SPL.state.padId];
+      return { id: pad.id, x: r.left, y: r.top, w: r.width, h: r.height, frames: pad.frames, start: pad.start, end: pad.end, sr: pad.sr, a: pad.attack, r: pad.release, hold: pad.hold }; })()""")
+    X = lambda f: geo["x"] + f / geo["frames"] * geo["w"]
+    fA = geo["start"] + geo["a"] / 127 * 3 * geo["sr"]
+    pg.mouse.move(X(fA), geo["y"] + geo["h"] * 0.12); pg.mouse.down(); pg.mouse.move(X(geo["start"] + 0.75 * geo["sr"]), geo["y"] + geo["h"] * 0.12, steps=5); pg.mouse.up()
+    span = geo["end"] - geo["start"]; fH = geo["start"] + span * geo["hold"] / 100
+    pg.mouse.move(X(fH), geo["y"] + geo["h"] * 0.32); pg.mouse.down(); pg.mouse.move(X(geo["start"] + span * 0.6), geo["y"] + geo["h"] * 0.32, steps=5); pg.mouse.up()
+    after = pg.evaluate("(() => { const p = SPL.state.P.padById['%s']; return [p.attack, p.hold, p.release, document.querySelectorAll('#pad-editor .ed-sl output')[4].textContent, p.start, p.end]; })()" % geo["id"])
+    check(geo["id"] == "A01" and abs(after[0] - 32) <= 1 and abs(after[1] - 60) <= 1 and after[2] == geo["r"], "arrastrando A a 0,75 s y H al 60 %%: ATTACK %d, HOLD %d (RELEASE sin tocar) y el deslizador lo sigue («%s»)" % (after[0], after[1], after[3]))
+    check(after[4] == geo["start"] and after[5] == geo["end"], "S y E no se mueven al arrastrar la envolvente")
+    pg.evaluate("SPL.state.P.padById['A01'].release = 25; SPL.ui.selectPad('A01')"); pg.wait_for_timeout(300)
+    pg.evaluate("document.querySelector('#pad-editor .wave canvas').scrollIntoView({ block: 'center' })")
+    pg.locator("#pad-editor").screenshot(path="/tmp/env_editor.png")
     print("== Exportar un patrón a MIDI (.mid), como la app de Roland ==")
     mid = pg.evaluate("""(async () => { const P = await SPL.dev.openProject(3); await SPL.ui.loadProject(P); const pat = P.patterns.find(p => p.id === 'A01');
       const r = SPL.live.patternToMidi(P, pat); let n = 0; SPL.model.liveTracks(P).forEach(T => { n += SPL.live.trackNotes(P, T, pat).length; });
