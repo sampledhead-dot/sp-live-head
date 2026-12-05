@@ -89,7 +89,7 @@
     src.buffer = buf;
     var rate = Math.pow(2, (semis + (pad.pitch || 0) + (pad.fine || 0) / 100) / 12);
     src.playbackRate.value = rate;
-    var vg = SPL.clamp(vel / 127, 0.02, 1) * SPL.clamp((pad.level == null ? 127 : pad.level) / 127, 0, 1);
+    var vg = SPL.clamp(vel / 127, 0.02, 1) * SPL.clamp(SPL.model.levelGain(pad.level), 0, 2);
     if (aS > 0) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vg, when + aS); } else g.gain.setValueAtTime(vg, when);
     if (!pad.loop && rS > 0) {
       var playDur = len / rate, rsAt = when + playDur - rS;
@@ -179,7 +179,7 @@
   /* Pulso que SE OÍA en el instante perf (performance.now()/timeStamp de un evento): descuenta el retraso de salida
      del audio (móvil, Bluetooth…) y lo que tardó la app en atender el toque. Para grabar en su sitio lo que se toca. */
   PL.recOffsetMs = 0;
-  try { PL.recOffsetMs = Number(localStorage.getItem('splive.recOffset')) || 0; } catch (e) { }
+  try { PL.recOffsetMs = Number(localStorage.getItem(SPL.MACHINE.key + '.recOffset')) || 0; } catch (e) { }
   PL.heardBeat = function (perf) {
     if (!PL.playing || !ctx) return 0;
     var now = performance.now(); if (!(perf > 0) || perf > now) perf = now;

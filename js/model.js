@@ -15,9 +15,25 @@
   var BANKS = M.BANKS = 'ABCDEFGHIJ'.split('');
   var COLORS = ['#ff8a3d', '#f2c14e', '#7bd389', '#4fc3f7', '#b39ddb', '#f48fb1', '#ffb74d', '#aed581', '#80cbc4', '#e57373'];
 
+  var MCH = M.MACHINE = SPL.MACHINE || { padOrder: 'top', tempo: 'bank', muteMax: 10, feat: {} };
+  var BOTTOM = MCH.padOrder === 'bottom';      // MPC: pad 1 abajo a la izquierda, nota 36 + pad (padNoteMap por defecto)
   M.padLabel = function (bank, i) { return bank + String(i + 1).padStart(2, '0'); };
-  M.padNote = function (i) { return 36 + 4 * (3 - Math.floor(i / 4)) + (i % 4); };          // pad 13 (índice 12) = 36
-  M.padIndexFromNote = function (n) { var x = n - 36; if (x < 0 || x > 15) return -1; return (3 - Math.floor(x / 4)) * 4 + (x % 4); };
+  M.padNote = BOTTOM ? function (i) { return 36 + i; } : function (i) { return 36 + 4 * (3 - Math.floor(i / 4)) + (i % 4); };          // SP: pad 13 (índice 12) = 36
+  M.padIndexFromNote = BOTTOM ? function (n) { var x = n - 36; return x < 0 || x > 15 ? -1 : x; } : function (n) { var x = n - 36; if (x < 0 || x > 15) return -1; return (3 - Math.floor(x / 4)) * 4 + (x % 4); };
+  /* pad que va en la casilla p de la rejilla 4×4 (de arriba a la izquierda, por filas) */
+  M.padAt = BOTTOM ? function (p) { return (3 - Math.floor(p / 4)) * 4 + (p % 4); } : function (p) { return p; };
+  /* nombre del banco de pads (MPC: «KIT 2 · A» si el proyecto tiene varias pistas de kit) */
+  M.bankName = function (P, b) { return (P && P.bankLabels && P.bankLabels[b]) || 'Banco ' + b; };
+  /* nivel del pad → ganancia y dB relativos al valor por defecto (SP: 0–127, 127 = por defecto; MPC: escala de la MPC,
+     100 = 0 dB, 127 = +6 dB, 1 = −74 dB, como Melodee model/sampler.h) */
+  M.LEVEL_DEF = MCH.levelDefault || 127;
+  M.levelDb = MCH.levelScale === 'mpc'
+    ? function (lv) { lv = lv == null ? 100 : lv; if (lv <= 0) return -Infinity; return lv <= 100 ? 37 * Math.log10(lv / 100) : 6 * (Math.min(lv, 127) - 100) / 27; }
+    : function (lv) { lv = lv == null ? 127 : lv; return lv <= 0 ? -Infinity : 20 * Math.log10(lv / 127); };
+  M.dbLevel = MCH.levelScale === 'mpc'
+    ? function (db) { if (!isFinite(db) || db < -74) return 0; return db >= 0 ? Math.min(127, Math.round(100 + db / 6 * 27)) : Math.max(1, Math.round(100 * Math.pow(10, db / 37))); }
+    : function (db) { return !isFinite(db) ? 0 : Math.max(0, Math.min(127, Math.round(127 * Math.pow(10, db / 20)))); };
+  M.levelGain = function (lv) { var d = M.levelDb(lv); return isFinite(d) ? Math.pow(10, d / 20) : 0; };
   M.beatsPerBar = function (p) { return p.tsNum * 4 / p.tsDen; };
   M.cmpId = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
   M.cleanName = function (s) { s = String(s || '').replace(/[\\\/:*?"<>|]+/g, '_').replace(/^[ ._]+|[ ._]+$/g, ''); return s.slice(0, 40) || 'sin_nombre'; };
@@ -50,7 +66,7 @@
   M.newPad = function (P, id) {
     var bank = id[0], index = Number(id.slice(1)) - 1;
     var pad = { id: id, bank: bank, index: index, name: '', wav: null, data: null, sr: 48000, ch: 2, frames: 0,
-      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, pingpong: false, attack: 0, hold: 100, release: 0, bus: 1, vinyl: true, level: 127, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
+      start: 0, end: 0, loopTop: 0, gate: false, loop: false, reverse: false, pingpong: false, attack: 0, hold: 100, release: 0, bus: 1, vinyl: true, level: M.LEVEL_DEF, pan: 0, pitch: 0, fine: 0, mute: 0, chromatic: false,
       buf: null, revBuf: null, bufErr: null };
     P.pads.push(pad); P.padById[id] = pad;
     P.pads.sort(function (a, b) { return M.cmpId(a.id, b.id); });
@@ -82,8 +98,25 @@
   M.spSpeed = function (pad) { return Math.round(10000 * Math.pow(2, ((pad.pitch || 0) + (pad.fine || 0) / 100) / 12)); };
   M.isOneShot = function (p) { return !p.gate && !p.loop; };
   M.isLatch = function (p) { return !!p.loop && !p.gate; };
-  M.modeLabel = function (p) { return p.gate && p.loop ? 'GATE + LOOP' : p.gate ? 'GATE' : p.loop ? 'LOOP' : 'ONE SHOT'; };
-  M.modeLetter = function (p) { return p.gate && p.loop ? 'GL' : p.gate ? 'G' : p.loop ? 'L' : 'O'; };
+  M.modeLabel = function (p) { var g = MCH.gateLabel || 'GATE'; return p.gate && p.loop ? g + ' + LOOP' : p.gate ? g : p.loop ? 'LOOP' : 'ONE SHOT'; };
+  M.modeLetter = function (p) { var g = (MCH.gateLabel || 'GATE')[0]; return p.gate && p.loop ? g + 'L' : p.gate ? g : p.loop ? 'L' : 'O'; };
+
+  // notas iguales y solapadas en la misma tecla (la SP y la MPC las permiten; Live no)
+  M.cleanNotes = function (list, L) {
+    var per = {}, out = [];
+    list.forEach(function (n) { (per[n.k] = per[n.k] || []).push(n); });
+    Object.keys(per).forEach(function (k) {
+      var a = per[k].sort(function (x, y) { return x.t - y.t; }), keep = [];
+      a.forEach(function (n) {
+        var last = keep[keep.length - 1];
+        if (last && Math.abs(n.t - last.t) < 1e-6) return;
+        if (last && last.t + last.d > n.t - 0.0005) last.d = Math.max(n.t - last.t - 0.0005, 0.01);
+        keep.push(n);
+      });
+      keep.forEach(function (n) { n.d = Math.max(0.01, Math.min(n.d, L - n.t)); out.push(n); });
+    });
+    return out.sort(function (x, y) { return x.t - y.t || x.k - y.k; });
+  };
 
   // ---------- pistas derivadas ----------
   M.trackKeyForPad = function (pad) { return pad.chromatic ? pad.id : pad.bank; };
@@ -92,7 +125,7 @@
     P.pads.forEach(function (p) { if (M.hasSound(p) && !p.chromatic) banks[p.bank] = 1; });
     // también los bancos con notas (aunque falte la muestra) para no perderlas de vista
     P.patterns.forEach(function (pat) { Object.keys(pat.clips).forEach(function (k) { if (k.length === 1 && pat.clips[k].length) banks[k] = 1; }); });
-    BANKS.forEach(function (b, bi) { if (banks[b]) T.push({ idx: b, kind: 'drum', bank: b, padId: null, name: 'Banco ' + b, css: COLORS[bi] }); });
+    BANKS.forEach(function (b, bi) { if (banks[b]) T.push({ idx: b, kind: 'drum', bank: b, padId: null, name: M.bankName(P, b), css: COLORS[bi] }); });
     P.pads.forEach(function (p, i) {
       if (p.chromatic) T.push({ idx: p.id, kind: 'chrom', bank: p.bank, padId: p.id, name: p.id + ' ' + (p.name || '') + ' (cromático)', css: COLORS[(BANKS.indexOf(p.bank) + 5) % 10] });
     });
@@ -110,11 +143,21 @@
   M.TEMPO_MIN = 40; M.TEMPO_MAX = 200;
   /* CHROMATIC de la SP: semitonos del pad i (0–15, pad 1 = arriba a la izquierda) con el 0 en el pad «zero» (1–16, 5 por defecto).
      La escala sube desde abajo a la izquierda: pad 13 = 0.º, 14, 15, 16, 9, 10 … 4 = 15.º (pantalla de la SP, foto del usuario). */
-  M.chromPos = function (i) { return (3 - Math.floor(i / 4)) * 4 + (i % 4); };
+  M.chromPos = BOTTOM ? function (i) { return i; } : function (i) { return (3 - Math.floor(i / 4)) * 4 + (i % 4); };   // MPC: pad 1 = el más grave
   M.chromKey = function (i, zero) { return M.chromPos(i) - M.chromPos(((zero || 5) - 1) | 0); };
   M.bankOf = function (id) { return BANKS.indexOf(String(id)[0]); };
+  M.PER_PATTERN = MCH.tempo === 'pattern';      // MPC: cada secuencia tiene su tempo (o el del proyecto: Master Tempo)
   M.tempoOf = function (P, bank) {
-    var T = M.ensureTempo(P), b = typeof bank === 'number' ? bank : M.bankOf(bank);
+    var T = M.ensureTempo(P);
+    if (T.sel === 'project') return T.project;
+    if (M.PER_PATTERN) {
+      var pid = typeof bank === 'string' && bank.length > 1 ? bank : null;
+      if (pid && T.pats && T.pats[pid] > 0) return T.pats[pid];
+      var pt = pid ? M.patternById(P, pid) : null; if (pt && pt.bpm > 0) return pt.bpm;
+      var b0 = typeof bank === 'number' ? bank : M.bankOf(bank);
+      return T.banks[b0] || T.project || 90;
+    }
+    var b = typeof bank === 'number' ? bank : M.bankOf(bank);
     return T.sel === 'project' ? T.project : (T.banks[b] || 90);
   };
   /* Crea P.tempo si falta (proyectos de antes o de Live): cada banco toma el tempo de su primer patrón; si sus patrones
@@ -128,6 +171,10 @@
       var b = M.bankOf(pat.id); if (b < 0 || seen[b]) return; seen[b] = 1; if (pat.bpm > 0) banks[b] = pat.bpm;
     });
     P.tempo = { banks: banks, project: (P.spInfo && P.spInfo.project) || banks[0] || 90, sel: (P.spInfo && P.spInfo.sel) || 'bank' };
+    if (M.PER_PATTERN) {        // cada patrón conserva su tempo
+      P.tempo.pats = {}; P.patterns.forEach(function (pt) { if (pt.bpm > 0) P.tempo.pats[pt.id] = pt.bpm; });
+      return P.tempo;
+    }
     var fixed = M.syncTempos(P);
     if (fixed.length && !quiet) (P.warnings = P.warnings || []).push('En la SP-404MK2 todos los patrones de un banco van al mismo tempo: ' +
       fixed.map(function (f) { return f.id + ' ' + SPL.fmtBpm(f.from) + ' → ' + SPL.fmtBpm(f.to); }).join(', ') + ' BPM (el del primer patrón de su banco).');
@@ -136,6 +183,11 @@
   /* Pone a cada patrón el tempo de su banco (o el del proyecto). Devuelve los que cambiaron. */
   M.syncTempos = function (P) {
     var out = [];
+    if (M.PER_PATTERN && P.tempo && P.tempo.sel !== 'project') {
+      P.tempo.pats = P.tempo.pats || {};
+      P.patterns.forEach(function (pat) { if (P.tempo.pats[pat.id] > 0) pat.bpm = P.tempo.pats[pat.id]; else if (pat.bpm > 0) P.tempo.pats[pat.id] = pat.bpm; });
+      return out;
+    }
     P.patterns.forEach(function (pat) {
       var t = M.tempoOf(P, pat.id);
       if (!(Math.abs((pat.bpm || 0) - t) < 0.005)) { out.push({ id: pat.id, from: pat.bpm, to: t }); pat.bpm = t; }
@@ -146,11 +198,20 @@
   M.setTempo = function (P, bank, bpm) {
     var T = M.ensureTempo(P), b = typeof bank === 'number' ? bank : M.bankOf(bank);
     bpm = Math.round(Math.max(M.TEMPO_MIN, Math.min(M.TEMPO_MAX, bpm)) * 100) / 100;
+    if (M.PER_PATTERN && T.sel !== 'project') {      // MPC: solo esa secuencia
+      var one = typeof bank === 'string' && bank.length > 1 ? M.patternById(P, bank) : null;
+      if (one) { T.pats = T.pats || {}; T.pats[one.id] = bpm; one.bpm = bpm; return [one]; }
+    }
     if (T.sel === 'project') T.project = bpm; else T.banks[b] = bpm;
     M.syncTempos(P);
     return P.patterns.filter(function (p) { return T.sel === 'project' || M.bankOf(p.id) === b; });
   };
-  M.setTempoSel = function (P, sel) { var T = M.ensureTempo(P); T.sel = sel === 'project' ? 'project' : 'bank'; M.syncTempos(P); };
+  M.setTempoSel = function (P, sel) {
+    var T = M.ensureTempo(P);
+    if (M.PER_PATTERN && T.sel === 'project' && sel !== 'project') { T.sel = 'bank'; P.patterns.forEach(function (pt) { pt.bpm = (T.pats && T.pats[pt.id]) || T.project; }); return; }
+    T.sel = sel === 'project' ? 'project' : 'bank'; M.syncTempos(P);
+    if (M.PER_PATTERN && T.sel === 'project') P.patterns.forEach(function (pt) { pt.bpm = T.project; });
+  };
 
   M.newPattern = function (P, id, tpl) {
     var p = { id: id, bpm: (P.tempo || P.spInfo) ? M.tempoOf(P, id) : (tpl ? tpl.bpm : 90), tsNum: tpl ? tpl.tsNum : 4, tsDen: tpl ? tpl.tsDen : 4, beats: 0, clips: {}, isNew: true };
@@ -416,12 +477,12 @@
   var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw'];
   M.toJSON = function (P) {
     return {
-      app: 'SP Live Head', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
+      app: SPL.app, machine: SPL.MACHINE.id, format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
       warnings: P.warnings || [],
       pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
       patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; }),
       groupOpts: P.groupOpts || {},
-      tempo: M.ensureTempo(P)
+      tempo: M.ensureTempo(P), bankLabels: P.bankLabels || undefined, mpc: P.mpc || undefined
     };
   };
   M.saveZip = async function (P) {
@@ -436,7 +497,7 @@
   M.isNativeZip = function (zip) { return !!zip.file('project.json'); };
   M.fromZip = async function (zip) {
     var j = JSON.parse(await zip.file('project.json').async('string'));
-    if (j.app !== 'SP Live Head') throw new Error('Este project.json no es de SP Live Head.');
+    if (j.app !== 'SP Live Head' && j.app !== 'MPC-Head') throw new Error('Este project.json no es de SP Live Head ni de MPC-Head.');
     var P = { v: 2, name: j.name || 'Proyecto', origin: j.origin || '', pads: [], padById: {}, patterns: [], tracks: [], warnings: j.warnings || [] };
     for (var i = 0; i < (j.pads || []).length; i++) {
       var q = j.pads[i], pad = M.newPad(P, q.id);
@@ -454,7 +515,9 @@
       if (old && j.origin === 'SP-404MK2' && ch.length && (j.patterns || []).some(function (q) { return ch.some(function (id) { return q.clips && q.clips[id] && q.clips[id].length; }); }))
         P.warnings.push('Proyecto leído de la SP con una versión anterior a la 26.12.20: las notas de ' + ch.join(', ') + ' (CHROMATIC) pueden estar 4 semitonos más altas de lo que suena en la SP. Para tenerlas bien, vuelve a abrirlo desde la SP o desde su zip.');
     })();
-    if (j.tempo && j.tempo.banks) P.tempo = { banks: j.tempo.banks.slice(0, 10), project: j.tempo.project || 90, sel: j.tempo.sel === 'project' ? 'project' : 'bank' };
+    if (j.tempo && j.tempo.banks) { P.tempo = { banks: j.tempo.banks.slice(0, 10), project: j.tempo.project || 90, sel: j.tempo.sel === 'project' ? 'project' : 'bank' }; if (j.tempo.pats) P.tempo.pats = j.tempo.pats; }
+    if (j.bankLabels) P.bankLabels = j.bankLabels;
+    if (j.mpc) P.mpc = j.mpc;
     M.ensureTempo(P);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);

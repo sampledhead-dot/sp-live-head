@@ -10,6 +10,7 @@ html = html.replace(/(src|href)="((?:icon-192|favicon-32|apple-touch-icon)\.png)
 html = html.replace(/<link rel="manifest"[^>]*>\n?/, '');
 const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
-const file = path.join(out, 'sp-live-head-v' + version + '-standalone.html');
+const slug = (fs.readFileSync(path.join(root, 'js', 'machine.js'), 'utf8').match(/slug: '([^']+)'/) || [])[1] || 'sp-live-head';
+const file = path.join(out, slug + '-v' + version + '-standalone.html');
 fs.writeFileSync(file, html);
 console.log('Escrito', file, (html.length / 1024).toFixed(0) + ' KB');

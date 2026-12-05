@@ -1,4 +1,4 @@
-/* sh-core.js — base común de las apps de Sampled Head (v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
+/* sh-core.js — base común de las apps de Sampled Head (v1.8.2: MPC-Head (mpchead) y melodee.get · v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
  * Copia de este archivo en cada app (no editar allí: se edita en SH-apps/sh-core y se reparte con
  * `node sh-core/sync.js`).
  *
@@ -28,7 +28,7 @@
 (function (G) {
   'use strict';
   if (G.SH && G.SH.core) return;
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.2';
   const BASE = 'https://sampledhead-dot.github.io/';
   const D = G.shDesktop || null;                 // API del envoltorio de escritorio (preload), si existe
 
@@ -41,7 +41,8 @@
     { id: 'spb', name: 'Sample Pack Builder', path: 'spb-head/', takes: ['stem', 'loop'], desc: 'Hacer un pack de samples' },
     { id: 'tuner', name: 'SampledHead Tuner', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Acordes y línea de bajo' },
     { id: 'tonopad', name: 'TonoPad', path: 'Tono-Pad/', takes: ['stem', 'loop', 'pad', 'notes'], desc: 'Tono, escala y pads afinados' },
-    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MK2: editar, USB y Ableton Live' }
+    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MK2: editar, USB y Ableton Live' },
+    { id: 'mpchead', name: 'MPC-Head', path: 'mpc-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la MPC Sample: editar, Melodee y Ableton Live' }
   ];
   APPS.forEach(a => { a.url = BASE + a.path; });
   const appById = id => APPS.find(a => a.id === id) || null;
@@ -267,7 +268,8 @@
     tonopad: { idb: ['tonopad'], ls: k => k.startsWith('tonopad.') },
     chuleta: { idb: [], ls: k => k.startsWith('chuleta') },
     spb: { idb: [], ls: k => k.startsWith('spb') },
-    splive: { idb: ['splivehead'], ls: k => k.startsWith('splive.') }
+    splive: { idb: ['splivehead'], ls: k => k.startsWith('splive.') },
+    mpchead: { idb: ['mpchead'], ls: k => k.startsWith('mpchead.') }
   };
   const TA = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array'];
   async function enc(v, bins) {
@@ -833,8 +835,8 @@
   const netWait = new Map();
   G.__shNetEv = function (id, status, b) {
     const r = netWait.get(id); if (!r) return; netWait.delete(id);
-    let text = ''; try { const bin = atob(b || ''), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); text = new TextDecoder().decode(u); } catch (e) { }
-    r({ status, text });
+    let text = '', u = null; try { const bin = atob(b || ''); u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); text = new TextDecoder().decode(u); } catch (e) { }
+    r({ status, text, bytes: u });
   };
   const melodee = {
     HOSTS: ['192.168.155.1', 'melodee.local'], host: null,
@@ -863,6 +865,13 @@
     },
     async status() { const r = await this.req('GET', '/status'); if (r.status !== 200) throw new Error('Melodee contesta ' + r.status); return r.json || {}; },
     async list(path) { const r = await this.req('GET', '/list', { path: path || '' }); return r.status === 200 && r.json ? r.json.entries || [] : null; },
+    /* 1.8.2 (MPC-Head): un archivo de la tarjeta en bytes (GET /file?path=) */
+    async get(path) {
+      const r = await this.req('GET', '/file', { path: path });
+      if (r.status !== 200) throw new Error('No se pudo leer ' + path + ' (' + r.status + ' ' + (r.json && r.json.error || r.text || '').slice(0, 80) + ')');
+      if (r.bytes) return r.bytes instanceof Uint8Array ? r.bytes : new Uint8Array(r.bytes);
+      return new TextEncoder().encode(r.text || '');
+    },
     async mkdirs(path) {
       let cur = '';
       for (const part of String(path).split('/').filter(Boolean)) {

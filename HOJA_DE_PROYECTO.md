@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.28 (04-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.33 (05-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -16,6 +16,13 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 - **Otras apps** (sh-core): menú común ☰, «Enviar a…» (el pad elegido o el patrón como loop) y «Recibido» (se carga en pads libres); copia de datos `.shdatos`.
 
 ## Arquitectura
+**Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
+(`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js`,
+`css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
+(`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
+grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
+archivos propios (SP: `sp404.js`, `sp404link.js`, `splink-ext.js`, `sp-device.js`; cada uno define `SPL.machineIO` y `SPL.dev`).
+Al tocar un archivo común, probar las dos apps (las pruebas de aquí y `../mpc-head/tests/mpc_open.py`).
 JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de sh-core), sin servidor ni compilación. La web está en la raíz del repo (GitHub Pages).
 | Archivo | Qué hace |
 |---|---|
@@ -132,6 +139,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.33** (05-12-2026) — Base común con la app nueva **MPC-Head** (la SP Live Head de la MPC Sample): `js/machine.js` y `tools/share.js`; sin cambios para el usuario (las 23 pruebas siguen igual).
 - **26.12.28** (04-12-2026) — **Buses de efectos de la SP en Ableton** (petición del usuario, con el set de Live que hizo con dos retornos): al exportar a Live, pistas de retorno «BUS 1» y «BUS 2» y cada banco separado por bus («Banco A · BUS 1»…), sonando como en la SP (solo a través del bus); tipo A (serie) o B (paralelo) en la ventana de exportar. **BUS FX** (DRY, BUS 1, BUS 2) en el editor del pad, también a la SP.
 - **26.12.27** (04-12-2026) — **ENVELOPE editable sobre la onda** (petición del usuario, como en la pantalla de la SP): la envolvente se dibuja encima de la forma de onda y se arrastran sus puntos A (fin de la subida), R (principio de la bajada) y H (dónde acaba lo que suena); los deslizadores lo siguen. Diagnóstico en el informe de lo que la SP da en vivo para cada pad (ATTACK 0 en la app con 17 en la SP).
 - **26.12.26** (04-12-2026) — **Lo sacado de la app de Roland** (petición del usuario: «aplica toda la información»): **ENVELOPE** (ATTACK, HOLD, RELEASE) en el editor, en el sonido, en la SP, en el `.splive` y en Ableton (confirmada con los dos PROJECT_09 del usuario); **PING-PONG**; **guardar patrones en la SP rápido** (solo los patrones cambiados, sin borrar el proyecto ni reenviar las muestras; si la SP no lo acepta, el método completo); **exportar el patrón a MIDI**; los demás ajustes del pad de la SP (efecto, BUS FX, PAD LINK, ROLL) se ven y se conservan. El mismo código de conexión en TonoPad y SampledHead App.

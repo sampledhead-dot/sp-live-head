@@ -281,4 +281,18 @@
     return out.sort(function (x, y) { return x.t - y.t || x.k - y.k; });
   }
   Q.cleanNotes = cleanNotes;
+
+  /* Importador de la máquina para la interfaz común (ui.js): zip de la SP o carpeta PROJECT_xx */
+  SPL.machineIO = {
+    fromZip: async function (zip, name) {
+      var src = Q.sourceFromZip(zip); if (!src) return null;
+      SPL.step('Proyecto de la SP-404MK2');
+      return await Q.decode(src, { name: String(name || '').replace(/\.zip$/i, '').replace(/^PROJECT_/i, '') });
+    },
+    fromFiles: async function (items, name) {
+      var src = Q.sourceFromFiles(items);
+      if (!src) throw new Error('No encuentro PADCONF.BIN en lo que has elegido: abre la carpeta del proyecto de la SP-404MK2 (la que contiene PADCONF.BIN, PTN y SMPL) o su .zip.');
+      return await Q.decode(src, { name: String(name || '').replace(/^PROJECT_/i, '') });
+    }
+  };
 })();

@@ -1,9 +1,11 @@
 /* SP Live Head — núcleo: espacio de nombres, registro de pasos/consola e informe de error (.txt) */
 (function () {
   'use strict';
+  var MACHINE = window.SPL_MACHINE || { id: 'sp', name: 'SP-404MK2', app: 'SP Live Head', key: 'splive', db: 'splivehead', ext: 'splive', me: 'splive', padOrder: 'top', muteMax: 10, tempo: 'bank', feat: {} };
   var SPL = window.SPL = {
-    version: '26.12.32',
-    app: 'SP Live Head',
+    version: '26.12.33',
+    app: MACHINE.app,
+    MACHINE: MACHINE,
     opts: {},          // opciones elegidas (se vuelcan en el informe)
     file: null,        // {name,size,type} del archivo abierto (nunca su contenido)
     partial: null,     // resultado parcial (resumen del proyecto)

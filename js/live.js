@@ -18,8 +18,9 @@
   function clone(e) { return e.cloneNode(true); }
   function ce(doc, tag, attrs) { var e = doc.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
-  L.levelToDb = function (lv) { return lv <= 0 ? -36 : clamp(-12 + 20 * Math.log10(lv / 127), -36, 36); };   // SP 127 = volumen por defecto de Simpler (−12 dB)
-  L.dbToLevel = function (db) { return db <= -35.9 ? 0 : clamp(Math.round(127 * Math.pow(10, (db + 12) / 20)), 0, 127); };
+  // nivel por defecto del pad (SP 127, MPC 100 = 0 dB) = volumen por defecto de Simpler (−12 dB)
+  L.levelToDb = function (lv) { var d = M.levelDb(lv); return !isFinite(d) ? -36 : clamp(-12 + d, -36, 36); };
+  L.dbToLevel = function (db) { return db <= -35.9 ? 0 : M.dbLevel(db + 12); };
 
   function setSample(owner, pad) {
     var part = desc(owner, 'MultiSamplePart');
@@ -51,7 +52,7 @@
   }
   // nivel, panorama y tono (mismas rutas en Simpler y en Sampler)
   function setTone(dev, pad) {
-    trySet(dev, 'VolumeAndPan/Volume/Manual', fmt(L.levelToDb(pad.level == null ? 127 : pad.level)));
+    trySet(dev, 'VolumeAndPan/Volume/Manual', fmt(L.levelToDb(pad.level == null ? M.LEVEL_DEF : pad.level)));
     trySet(dev, 'VolumeAndPan/Panorama/Manual', fmt(clamp((pad.pan || 0) / 50, -1, 1)));
     trySet(dev, 'Pitch/TransposeKey/Manual', clamp(pad.pitch | 0, -48, 48));
     trySet(dev, 'Pitch/TransposeFine/Manual', fmt(clamp(pad.fine || 0, -50, 50)));
@@ -84,7 +85,7 @@
   }
   function tsId(num, den) { return 99 * Math.round(Math.log2(den)) + (num - 1); }
   // notas limpias para Live: sin duplicados ni solapes en la misma tecla, dentro del clip
-  function clean(list, Lb) { return SPL.sp.cleanNotes(list.filter(function (n) { return n.t >= 0 && n.t < Lb - 1e-9; }).map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }), Lb); }
+  function clean(list, Lb) { return M.cleanNotes(list.filter(function (n) { return n.t >= 0 && n.t < Lb - 1e-9; }).map(function (n) { return { t: n.t, d: n.d, v: n.v, k: n.k }; }), Lb); }
 
   /* LOOP sin GATE (enganche de la SP): un toque empieza el bucle y el siguiente toque del mismo pad lo para.
      Live no tiene enganche: cada par de toques pasa a ser una nota larga (la última, si queda abierta, hasta el final del clip). */
@@ -206,7 +207,7 @@
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
   L.exportZip = async function (P, opts) {
     opts = opts || {};
-    var name = opts.name || M.cleanName(P.name || 'SP Live Head');
+    var name = opts.name || M.cleanName(P.name || SPL.app);
     SPL.step('Preparando la plantilla de Live');
     var tplRaw = Uint8Array.from(atob(window.SPL_TEMPLATE_B64), function (c) { return c.charCodeAt(0); });
     var doc = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(await A.gunzip(tplRaw)), 'application/xml');

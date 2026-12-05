@@ -11,7 +11,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   var SHC = function () { return window.SH && window.SH.core ? window.SH : null; };
-  var ME = 'splive';
+  var ME = SPL.MACHINE.me || 'splive', MCH = SPL.MACHINE, FEAT = MCH.feat || {}, EXT = MCH.ext || 'splive';
 
   function status(t) { $('status').textContent = t; }
   U.status = status;
@@ -66,17 +66,20 @@
       var P;
       SPL.partial = null;
       SPL.audio.player.stop(true);
-      if (items.length === 1 && /\.(zip|splive)$/i.test(items[0].name || '')) {
+      if (items.length === 1 && SPL.machineIO && SPL.machineIO.single && SPL.machineIO.single.test(items[0].name || '')) {   // MPC: un .xpj suelto
+        SPL.file = { name: items[0].name, size: items[0].size, type: items[0].type };
+        SPL.step('Archivo elegido: ' + items[0].name);
+        P = await SPL.machineIO.fromFiles(items, items[0].name);
+      } else if (items.length === 1 && new RegExp('\\.(zip|splive|' + EXT + ')$', 'i').test(items[0].name || '')) {
         var file = items[0];
         SPL.file = { name: file.name, size: file.size, type: file.type };
         status('Abriendo «' + file.name + '»…');
         SPL.step('Archivo elegido: ' + file.name);
         var buf = await file.arrayBuffer(), zip = await JSZip.loadAsync(buf);
-        if (M.isNativeZip(zip)) { SPL.step('Proyecto de SP Live Head'); P = await M.fromZip(zip); }
+        if (M.isNativeZip(zip)) { SPL.step('Proyecto de ' + SPL.app); P = await M.fromZip(zip); }
         else {
-          var src = SPL.sp.sourceFromZip(zip);
-          if (src) { SPL.step('Proyecto de la SP-404MK2'); P = await SPL.sp.decode(src, { name: file.name.replace(/\.zip$/i, '').replace(/^PROJECT_/i, '') }); }
-          else { SPL.step('Proyecto de Ableton Live'); P = await SPL.live.importZip(buf, file.name); }
+          P = await SPL.machineIO.fromZip(zip, file.name);
+          if (!P) { SPL.step('Proyecto de Ableton Live'); P = await SPL.live.importZip(buf, file.name); }
         }
       } else {
         var total = 0;
@@ -85,9 +88,7 @@
         SPL.file = { name: first.split('/')[0] || 'carpeta', size: total, type: 'carpeta (' + items.length + ' archivos)' };
         status('Leyendo la carpeta del proyecto…');
         SPL.step('Carpeta elegida: ' + SPL.file.name + ' (' + items.length + ' archivos)');
-        var src2 = SPL.sp.sourceFromFiles(items);
-        if (!src2) throw new Error('No encuentro PADCONF.BIN en lo que has elegido: abre la carpeta del proyecto de la SP-404MK2 (la que contiene PADCONF.BIN, PTN y SMPL) o su .zip.');
-        P = await SPL.sp.decode(src2, { name: SPL.file.name.replace(/^PROJECT_/i, '') });
+        P = await SPL.machineIO.fromFiles(items, SPL.file.name);
       }
       await loadProject(P);
     } catch (err) {
@@ -175,7 +176,7 @@
   }
   async function saveFileCopy() {
     var P = S.P; if (!P) return;
-    try { var blob = await M.saveZip(P); SPL.downloadBlob(blob, M.cleanName(P.name) + '.splive'); SPL.toast('Archivo del proyecto descargado (.splive)', 'ok'); }
+    try { var blob = await M.saveZip(P); SPL.downloadBlob(blob, M.cleanName(P.name) + '.' + EXT); SPL.toast('Archivo del proyecto descargado (.' + EXT + ')', 'ok'); }
     catch (err) { SPL.fail(err, 'descargar el proyecto'); }
   }
   async function openFromLib(id) {
@@ -274,7 +275,7 @@
           : fmtDate(rec.savedAt) + ' · ' + rec.patterns + ' patrón(es) · ' + fmtSize(rec.size) + (rec.origin ? ' · ' + rec.origin : '')));
         it.appendChild(meta);
         var op = el('button', null, 'Abrir'); op.onclick = function () { m.close(); openFromLib(rec.id); };
-        var tosp = el('button', 'lib-sp', '⬆ A la SP'); tosp.title = 'Enviarlo a un hueco de la SP-404MK2 (vacío o sustituyendo uno)';
+        var tosp = el('button', 'lib-sp', '⬆ A la SP'); if (!FEAT.usb) tosp.hidden = true; tosp.title = 'Enviarlo a un hueco de la SP-404MK2 (vacío o sustituyendo uno)';
         tosp.onclick = function () { m.close(); sendToSpSlot({ kind: rec.kind === 'spbackup' ? 'spbackup' : rec.kind === 'splive' ? 'splive' : 'live', rec: rec, label: '«' + rec.name + '»' }); };
         var rn = el('button', 'lib-rn', '✎ Nombre'); rn.title = 'Cambiar el nombre (sin abrirlo)';
         rn.onclick = async function () {
@@ -301,7 +302,7 @@
   // Exportar a Live: antes, los buses de efectos de la SP (pistas de retorno BUS 1 y BUS 2, tipo A o B); se recuerda la elección
   function liveOpts() {
     var o = { buses: true, busType: 'A' };
-    try { var s = JSON.parse(localStorage.getItem('splive.liveBuses') || 'null'); if (s) { o.buses = !!s.buses; o.busType = s.busType === 'B' ? 'B' : 'A'; } } catch (e) { }
+    try { var s = JSON.parse(localStorage.getItem(SPL.MACHINE.key + '.liveBuses') || 'null'); if (s) { o.buses = !!s.buses; o.busType = s.busType === 'B' ? 'B' : 'A'; } } catch (e) { }
     return o;
   }
   function exportLive() {
@@ -322,7 +323,7 @@
     cb.onchange = upd; upd();
     modal('Exportar a Ableton Live 12', w, [{ label: 'Cancelar' }, { label: 'Exportar', cls: 'primary', id: 'live-go', onClick: function () {
       var oo = { buses: cb.checked, busType: sel.value };
-      try { localStorage.setItem('splive.liveBuses', JSON.stringify(oo)); } catch (e) { }
+      try { localStorage.setItem(SPL.MACHINE.key + '.liveBuses', JSON.stringify(oo)); } catch (e) { }
       doExportLive(oo);
     } }]);
   }
@@ -403,7 +404,7 @@
     var P = S.P;
     $('proj-name').textContent = P ? (P.name + (SPL.modified ? ' •' : '')) : '';
     $('proj-name').title = P ? 'Tocar para cambiar el nombre' : '';
-    document.title = (SPL.modified ? '• ' : '') + 'SP Live Head';
+    document.title = (SPL.modified ? '• ' : '') + SPL.app;
     $('btn-undo').disabled = !SPL.edit.canUndo();
     $('btn-redo').disabled = !SPL.edit.canRedo();
   }
@@ -477,6 +478,7 @@
     SPL.BANKS.forEach(function (b) {
       var any = S.P && S.P.pads.some(function (p) { return p.bank === b; });
       var t = el('button', 'tab' + (b === S.padBank ? ' on' : '') + (any ? ' has' : ''), b);
+      if (S.P && S.P.bankLabels && S.P.bankLabels[b]) t.title = S.P.bankLabels[b];
       t.onclick = function () { S.padBank = b; renderPadTabs(); renderPadGrid(); };
       box.appendChild(t);
     });
@@ -485,7 +487,7 @@
   function renderPadGrid() {
     var box = $('pad-grid'); box.innerHTML = '';
     var P = S.P; if (!P) return;
-    for (var i = 0; i < 16; i++) (function (i) {
+    for (var q = 0; q < 16; q++) (function (i) {
       var id = SPL.padLabel(S.padBank, i), pad = P.padById[id];
       var t = el('div', 'pad' + (pad ? '' : ' empty') + (S.padId === id ? ' sel' : ''));
       t.dataset.id = id;
@@ -518,7 +520,7 @@
         filesFromDrop(e.dataTransfer).then(function (list) { var au = list.filter(isAudio); if (au.length) loadManyIntoPads(id, au); });
       });
       box.appendChild(t);
-    })(i);
+    })(M.padAt(q));
   }
   function padHasNotes(pad, pat) {
     if (pad.chromatic) return !!(pat.clips[pad.id] && pat.clips[pad.id].length);
@@ -706,7 +708,7 @@
     var sel = el('select', 'grp-sel');
     function fill() {
       sel.innerHTML = '';
-      var o0 = el('option', null, 'Sin canal (Banco ' + pad.bank + ')'); o0.value = ''; sel.appendChild(o0);
+      var o0 = el('option', null, 'Sin canal (' + M.bankName(P, pad.bank) + ')'); o0.value = ''; sel.appendChild(o0);
       M.groupNames(P).forEach(function (g) { var o = el('option', null, g); o.value = g; sel.appendChild(o); });
       var oo = el('option', null, 'Otro…'); oo.value = '__other'; sel.appendChild(oo);
       sel.value = pad.group || '';
@@ -730,7 +732,7 @@
     var bank = el('select', 'chan-bank'), banks = [];
     pads.forEach(function (p) { if (banks.indexOf(p.bank) < 0) banks.push(p.bank); });
     var oa = el('option', null, 'Todos los bancos'); oa.value = ''; bank.appendChild(oa);
-    banks.forEach(function (b) { var o = el('option', null, 'Banco ' + b); o.value = b; bank.appendChild(o); });
+    banks.forEach(function (b) { var o = el('option', null, M.bankName(P, b)); o.value = b; bank.appendChild(o); });
     bank.value = banks.indexOf(S.padBank) >= 0 ? S.padBank : '';
     w.appendChild(row('Ver', bank));
     var tbl = el('div', 'chan-list'); w.appendChild(tbl);
@@ -807,7 +809,7 @@
     SPL.BANKS.forEach(function (b) {
       var any = S.P && S.P.patterns.some(function (p) { return p.id[0] === b; });
       var t = el('button', 'tab' + (b === S.patBank ? ' on' : '') + (any ? ' has' : ''), b);
-      if (S.P && S.P.tempo && any) t.title = 'Banco ' + b + ': ' + SPL.fmtBpm(M.tempoOf(S.P, b)) + ' BPM';
+      if (S.P && S.P.tempo && any && !M.PER_PATTERN) t.title = 'Banco ' + b + ': ' + SPL.fmtBpm(M.tempoOf(S.P, b)) + ' BPM';
       t.onclick = function () { S.patBank = b; renderPatTabs(); renderPatGrid(); tempoLine(); };
       box.appendChild(t);
     });
@@ -815,6 +817,7 @@
   function tempoLine() {
     var P = S.P; if (!P || !$('pat-tempo')) return;
     var T = M.ensureTempo(P), pb = SPL.BANKS.indexOf(S.patBank), n = P.patterns.filter(function (p) { return M.bankOf(p.id) === pb; }).length;
+    if (M.PER_PATTERN) { $('pat-tempo').textContent = T.sel === 'project' ? 'Tempo del proyecto (Master Tempo): ' + SPL.fmtBpm(T.project) + ' BPM' : 'Cada secuencia tiene su tempo'; return; }
     $('pat-tempo').textContent = T.sel === 'project'
       ? 'Tempo del proyecto: ' + SPL.fmtBpm(T.project) + ' BPM (todos los bancos)'
       : 'Banco ' + S.patBank + ': ' + SPL.fmtBpm(T.banks[pb]) + ' BPM' + (n ? ' · ' + (n === 1 ? 'su patrón' : 'sus ' + n + ' patrones') : '') + ' · cada banco tiene el suyo';
@@ -845,6 +848,7 @@
      el tempo del patrón copiado (así suena igual). Devuelve el texto para el aviso. */
   function tempoForCopy(P, src, dst) {
     var T = M.ensureTempo(P), b = M.bankOf(dst.id);
+    if (M.PER_PATTERN) { if (T.sel !== 'project') { T.pats = T.pats || {}; T.pats[dst.id] = src.bpm; dst.bpm = src.bpm; } return ''; }
     if (T.sel === 'project' || Math.abs(M.tempoOf(P, b) - src.bpm) < 0.005) { dst.bpm = M.tempoOf(P, b); return ''; }
     var others = P.patterns.some(function (p) { return p !== dst && M.bankOf(p.id) === b; });
     if (!others) { M.setTempo(P, b, src.bpm); SPL.dev.liveTempo(P, b, src.bpm); return ' (el banco ' + SPL.BANKS[b] + ' pasa a ' + SPL.fmtBpm(src.bpm) + ' BPM)'; }
@@ -855,6 +859,14 @@
   function tempoRefresh() {
     var P = S.P; if (!P) return;
     var T = M.ensureTempo(P), b = SPL.BANKS.indexOf(S.pat ? S.pat.id[0] : S.patBank), pb = SPL.BANKS.indexOf(S.patBank);
+    if (M.PER_PATTERN) {        // MPC: el tempo es de la secuencia (o el del proyecto con Master Tempo)
+      var pid = S.pat ? S.pat.id : null;
+      $('bpm-scope').textContent = T.sel === 'project' ? 'proyecto' : (pid || '');
+      if (document.activeElement !== $('bpm') || $('bpm').getAttribute('data-bank') !== String(pid)) { $('bpm').value = SPL.fmtBpm(pid ? M.tempoOf(P, pid) : T.project); $('bpm').setAttribute('data-bank', String(pid)); }
+      $('tempo-sel').value = T.sel === 'project' ? 'project' : 'bank';
+      renderPatTabs(); renderPatGrid(); noteInfo();
+      return;
+    }
     $('bpm-scope').textContent = T.sel === 'project' ? 'proyecto' : 'banco ' + SPL.BANKS[b];
     if (document.activeElement !== $('bpm') || $('bpm').getAttribute('data-bank') !== String(b)) { $('bpm').value = SPL.fmtBpm(M.tempoOf(P, b)); $('bpm').setAttribute('data-bank', String(b)); }
     $('tempo-sel').value = T.sel;
@@ -898,9 +910,9 @@
     $('btn-play').classList.toggle('on', PL.playing);
     $('btn-rec').classList.toggle('on', S.rec);
     if (!pat) return;
-    var fb = String(SPL.BANKS.indexOf(pat.id[0]));
+    var fb = M.PER_PATTERN ? pat.id : String(SPL.BANKS.indexOf(pat.id[0]));    // MPC: el campo es de la secuencia
     if (document.activeElement !== $('bpm') || $('bpm').getAttribute('data-bank') !== fb) { $('bpm').value = SPL.fmtBpm(pat.bpm); $('bpm').setAttribute('data-bank', fb); }
-    if (S.P && S.P.tempo) { $('bpm-scope').textContent = S.P.tempo.sel === 'project' ? 'proyecto' : 'banco ' + pat.id[0]; $('tempo-sel').value = S.P.tempo.sel; }
+    if (S.P && S.P.tempo) { $('bpm-scope').textContent = S.P.tempo.sel === 'project' ? 'proyecto' : M.PER_PATTERN ? pat.id : 'banco ' + pat.id[0]; $('tempo-sel').value = S.P.tempo.sel; }
     var ts = pat.tsNum + '/' + pat.tsDen;
     if (![].some.call($('ts').options, function (o) { return o.value === ts; })) { var o = el('option', null, ts); o.value = ts; $('ts').appendChild(o); }
     $('ts').value = ts;
@@ -953,7 +965,7 @@
   var VEL16 = []; for (var vi = 0; vi < 16; vi++) VEL16.push(VEL_UP[M.chromPos(vi)]);
   S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
   function keySemis(i) { return M.chromKey(i, S.chromZero) + (S.chromShift || 0); }
-  S.chromZero = (function () { try { var z = Number(localStorage.getItem('splive.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } })();
+  S.chromZero = (function () { try { var z = Number(localStorage.getItem(SPL.MACHINE.key + '.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } })();
   function noteName(st) { var N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], n = 60 + st; return N[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2); }
   function renderPadMode() {
     var box = $('pad-mode'); if (!box) return; box.innerHTML = '';
@@ -975,7 +987,7 @@
         var zs = el('select', 'chrom-zero'); zs.title = 'El pad que da el tono original (0), como el ajuste de la SP en CHROMATIC MODE';
         for (var z = 1; z <= 16; z++) { var o = el('option', null, '0 en el pad ' + z); o.value = z; zs.appendChild(o); }
         zs.value = String(S.chromZero);
-        zs.onchange = function () { S.chromZero = Number(zs.value); try { localStorage.setItem('splive.chromZero', String(S.chromZero)); } catch (e) { } renderPadGrid(); };
+        zs.onchange = function () { S.chromZero = Number(zs.value); try { localStorage.setItem(SPL.MACHINE.key + '.chromZero', String(S.chromZero)); } catch (e) { } renderPadGrid(); };
         info.appendChild(zs);
       }
       box.appendChild(info);
@@ -1109,21 +1121,21 @@
   U.openSpProject = openSpProject;
 
   function midiDialog() {
-    var w = el('div'), MI = SPL.midi, sel = el('select'), last = el('p', 'note', 'Toca un pad de la SP…');
-    w.appendChild(el('p', null, 'Conecta la SP-404MK2 por USB (o con cable MIDI) y elige su entrada. Tocar un pad de la SP suena el mismo pad de la app y lo elige en pantalla; con ● Grabar y la reproducción en marcha se escriben las notas en el patrón.'));
+    var w = el('div'), MI = SPL.midi, sel = el('select'), last = el('p', 'note', 'Toca un pad de la ' + MCH.name + '…');
+    w.appendChild(el('p', null, 'Conecta la ' + MCH.name + ' por USB (o con cable MIDI) y elige su entrada. Tocar un pad de la máquina suena el mismo pad de la app y lo elige en pantalla; con ● Grabar y la reproducción en marcha se escriben las notas en el patrón.' + (MCH.midiNote ? ' ' + MCH.midiNote : '')));
     w.appendChild(row('Entrada MIDI', sel));
     function chk(label, on, fn) { var l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = function () { fn(c.checked); }; l.appendChild(c); l.appendChild(document.createTextNode(' ' + label)); return l; }
     w.appendChild(chk('Cuantizar lo grabado a la rejilla', MI.quant, function (v) { MI.quant = v; }));
     w.appendChild(chk('Elegir en pantalla el pad que se toca', MI.follow, function (v) { MI.follow = v; }));
     var nm = el('select');
-    [['auto', 'Automático'], ['B', 'B · notas 12–91, canales 1–2'], ['A', 'A · un canal por banco, notas 36–51']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; if (MI.noteMode === o[0]) op.selected = true; nm.appendChild(op); });
+    if (MCH.id === 'sp') [['auto', 'Automático'], ['B', 'B · notas 12–91, canales 1–2'], ['A', 'A · un canal por banco, notas 36–51']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; if (MI.noteMode === o[0]) op.selected = true; nm.appendChild(op); });
     nm.onchange = function () { MI.setNoteMode(nm.value); };
-    w.appendChild(row('Notas de la SP', nm));
+    if (MCH.id === 'sp') w.appendChild(row('Notas de la SP', nm));
     var mon = el('pre', 'midimon', '');
     w.appendChild(el('p', 'hint', 'Monitor: lo último que llega de la SP (para ver qué manda cada pad).'));
     w.appendChild(mon);
     w.appendChild(last);
-    w.appendChild(el('p', 'note', 'Play/Stop de la SP llegan si tiene activado «MIDI Sync Out». En la app de Android la vista web no trae MIDI: allí usa 🔌 SP-404 USB, que también sigue los pads que tocas en la SP.'));
+    if (MCH.id === 'sp') w.appendChild(el('p', 'note', 'Play/Stop de la SP llegan si tiene activado «MIDI Sync Out». En la app de Android la vista web no trae MIDI: allí usa 🔌 SP-404 USB, que también sigue los pads que tocas en la SP.'));
     function fill() {
       sel.innerHTML = '';
       var ins = MI.inputs();
@@ -1133,18 +1145,18 @@
     }
     sel.onchange = function () { MI.select(sel.value); fill(); };
     var tm = setInterval(function () { if (MI.lastMsg) last.textContent = MI.lastMsg; mon.textContent = MI.log.slice().reverse().join('\n') || '(nada todavía)'; }, 200);
-    var m = modal('MIDI desde la SP-404MK2', w, [{ label: 'Cerrar' }]);
+    var m = modal('MIDI desde la ' + MCH.name, w, [{ label: 'Cerrar' }]);
     m.onClose(function () { clearInterval(tm); });
     MI.onList = fill;
     MI.init().then(fill).catch(function (e) { last.textContent = e.message || String(e); sel.disabled = true; });
   }
 
   // ---------- otras apps (sh-core) ----------
-  function padItem(p) { return { name: (p.name || p.id), kind: 'pad', wav: p.data.slice().buffer, sr: p.sr, secs: p.frames / p.sr, meta: { pad: p.id, app: 'SP Live Head' } }; }
+  function padItem(p) { return { name: (p.name || p.id), kind: 'pad', wav: p.data.slice().buffer, sr: p.sr, secs: p.frames / p.sr, meta: { pad: p.id, app: SPL.app } }; }
   async function patternItem() {
     var P = S.P, pat = S.pat; if (!P || !pat) return null;
     var ab = await SPL.audio.renderPattern(P, pat, 1, 0);
-    return { name: P.name + ' ' + pat.id, kind: 'loop', audio: ab, bpm: pat.bpm, meta: { pattern: pat.id, app: 'SP Live Head' } };
+    return { name: P.name + ' ' + pat.id, kind: 'loop', audio: ab, bpm: pat.bpm, meta: { pattern: pat.id, app: SPL.app } };
   }
   function sendItems(items) {
     var H = SHC(); if (!H) { SPL.toast('Falta sh-core: no se puede enviar a otras apps', 'warn'); return; }
@@ -1234,7 +1246,7 @@
     var P = S.P, pat = S.pat; if (!P || !pat) return;
     var r = SPL.live.patternToMidi(P, pat);
     if (!r.notes) { SPL.toast('El patrón ' + pat.id + ' no tiene notas', 'warn'); return; }
-    SPL.downloadBlob(new Blob([r.bytes], { type: 'audio/midi' }), M.cleanName(P.name || 'SP Live Head') + ' ' + pat.id + '.mid');
+    SPL.downloadBlob(new Blob([r.bytes], { type: 'audio/midi' }), M.cleanName(P.name || SPL.app) + ' ' + pat.id + '.mid');
     status('Patrón ' + pat.id + ' exportado a MIDI: ' + r.notes + ' nota(s) en ' + r.tracks + ' pista(s)');
   }
   function setupMenu() {
@@ -1243,20 +1255,20 @@
     var it = function (label, icon, run, hint, show) { return { label: label, icon: icon, run: run, hint: hint, show: show }; };
     var has = function () { return !!S.P; };
     menu = H.ui.menu({
-      me: ME, name: 'SP Live Head', version: SPL.version, button: '#btn-menu',
-      proyecto: [it('Proyecto nuevo', '✚', newProject), it('Abrir proyecto (.zip / .splive)…', '📂', function () { $('btn-open').click(); }, 'De la SP-404MK2, de la app o de Ableton'),
-        it('Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
+      me: ME, name: SPL.app, version: SPL.version, button: '#btn-menu',
+      proyecto: [it('Proyecto nuevo', '✚', newProject), it('Abrir proyecto (.zip / .' + EXT + ')…', '📂', function () { $('btn-open').click(); }, 'De la ' + MCH.name + ', de la app o de Ableton'),
+        it(MCH.folderLabel || 'Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
         it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has),
-        it('Cambiar el nombre del proyecto…', '✎', renameProjectDialog, 'En la app, en «Mis proyectos» y en la SP', has), it('Descargar archivo del proyecto (.splive)', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
-      importar: [it('SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, 'Proyectos, archivos y pads de la máquina'),
+        it('Cambiar el nombre del proyecto…', '✎', renameProjectDialog, FEAT.usb ? 'En la app, en «Mis proyectos» y en la SP' : 'En la app y en «Mis proyectos»', has), it('Descargar archivo del proyecto (.' + EXT + ')', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
+      importar: [it(MCH.deviceLabel || 'SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, MCH.deviceHint || 'Proyectos, archivos y pads de la máquina'),
         it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Uno o varios (van a los pads siguientes)', has),
         it('Cargar una carpeta de audios', '🗂', function () { if (S.P) pickFolder(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Desde el pad elegido', function () { return !!S.P && canFolder(); }),
-        it('MIDI desde la SP-404MK2', '🎹', midiDialog)],
-      exportar: [it('Enviar el proyecto a la SP-404MK2…', '⬆', sendOpenToSp, 'A un hueco vacío o sustituyendo uno (con copia antes)', has),
-        it('Guardar patrones en la SP-404MK2', '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(S.P && S.P.fromDevice && SPL.dev.connected()); }),
+        it('MIDI desde la ' + MCH.name, '🎹', midiDialog, null, function () { return FEAT.midi !== false; })],
+      exportar: [it('Enviar el proyecto a la ' + MCH.name + '…', '⬆', sendOpenToSp, 'A un hueco vacío o sustituyendo uno (con copia antes)', function () { return has() && !!FEAT.usb; }),
+        it('Guardar patrones en la ' + MCH.name, '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(FEAT.usb && S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has),
-        it('Exportar el patrón a MIDI (.mid)', '🎼', exportMidi, 'Como la app de Roland: una pista por pista de Ableton', function () { return !!(S.P && S.pat); }), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
+        it('Exportar el patrón a MIDI (.mid)', '🎼', exportMidi, 'Una pista por pista de Ableton', function () { return !!(S.P && S.pat); }), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
         extra: [it('Enviar el patrón (audio) a otra app…', '🔁', async function () { var x = await patternItem(); if (x) sendItems([x]); }, null, has)] },
@@ -1318,7 +1330,7 @@
       var V = SPL.dev, on = V.connected();
       $('btn-usb').classList.toggle('on', on);
       var b = $('dev-badge'); b.hidden = !on;
-      b.textContent = !on ? '' : (V.liveTarget(S.P) ? '● Editando en la SP · proyecto ' : 'SP conectada · proyecto ') + ((V.st && V.st.project | 0) + 1);
+      b.textContent = !on ? '' : V.badgeText ? V.badgeText(S.P) : (V.liveTarget(S.P) ? '● Editando en la SP · proyecto ' : 'SP conectada · proyecto ') + ((V.st && V.st.project | 0) + 1);
       b.classList.toggle('live', on && V.liveTarget(S.P));
       spButton();
       if (S.P && !devChanged.inRefresh) renderPadEditor();
@@ -1333,7 +1345,7 @@
     $('btn-pat-sp').onclick = saveToSpDialog;
     SPL.midi.onPad = onMidiPad;
     SPL.midi.onTransport = function (k) { togglePlay(k === 'start' ? 'start' : 'stop'); };
-    if (SPL.midi.supported()) { try { if (localStorage.getItem('splive.midiIn')) SPL.midi.init().then(function () { $('btn-midi').classList.toggle('on', !!SPL.midi.input); }).catch(function () { }); } catch (e) { } }
+    if (SPL.midi.supported()) { try { if (localStorage.getItem(SPL.MACHINE.key + '.midiIn')) SPL.midi.init().then(function () { $('btn-midi').classList.toggle('on', !!SPL.midi.input); }).catch(function () { }); } catch (e) { } }
 
     $('btn-play').onclick = function () { togglePlay(); };
     $('btn-rec').onclick = function () { S.rec = !S.rec; syncTransport(); if (S.rec && !SPL.audio.player.playing) SPL.toast('Pulsa ▶ y toca los pads (en pantalla o los de la SP por MIDI): se graba en el patrón', 'ok'); };
@@ -1343,14 +1355,14 @@
     $('proj-name').onclick = function () { if (S.P) renameProjectDialog(); };
     $('bpm').onchange = function () {
       var P = S.P, pat = S.pat; if (!P || !pat) return;
-      var shown = $('bpm').getAttribute('data-bank'), b = shown != null && shown !== '' ? Number(shown) : M.bankOf(pat.id);   // el banco que enseñaba el campo
+      var shown = $('bpm').getAttribute('data-bank'), b = M.PER_PATTERN ? (P.tempo && P.tempo.sel === 'project' ? M.bankOf(pat.id) : (shown && shown !== 'null' ? shown : pat.id)) : (shown != null && shown !== '' ? Number(shown) : M.bankOf(pat.id));   // el banco (SP) o la secuencia (MPC) que enseñaba el campo
       var v = Math.round(SPL.clamp(parseFloat($('bpm').value) || 90, M.TEMPO_MIN, M.TEMPO_MAX) * 10) / 10;
       if (Math.abs(M.tempoOf(P, b) - v) < 0.005) { tempoRefresh(); return; }
       var aff = M.setTempo(P, b, v); SPL.modified = true; refreshTitle();
       SPL.dev.liveTempo(P, b, v);
       if (SPL.audio.player.playing && SPL.audio.player.pat) SPL.audio.player.setBpm(SPL.audio.player.pat.bpm);
       tempoRefresh();
-      SPL.toast((P.tempo.sel === 'project' ? 'Tempo del proyecto: ' : 'Tempo del banco ' + SPL.BANKS[b] + ': ') + SPL.fmtBpm(v) + ' BPM (' + aff.length + ' patrón' + (aff.length === 1 ? '' : 'es') + ')', 'ok');
+      SPL.toast((P.tempo.sel === 'project' ? 'Tempo del proyecto: ' : M.PER_PATTERN ? 'Tempo de ' + b + ': ' : 'Tempo del banco ' + SPL.BANKS[b] + ': ') + SPL.fmtBpm(v) + ' BPM (' + aff.length + ' patrón' + (aff.length === 1 ? '' : 'es') + ')', 'ok');
     };
     $('tempo-sel').onchange = function () {
       var P = S.P; if (!P) return;
@@ -1358,7 +1370,7 @@
       SPL.dev.liveTempoSel(P, sel);
       if (SPL.audio.player.playing && SPL.audio.player.pat) SPL.audio.player.setBpm(SPL.audio.player.pat.bpm);
       tempoRefresh();
-      SPL.toast(sel === 'project' ? 'Todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(P.tempo.project) + ' BPM)' : 'Cada banco vuelve a su tempo', 'ok');
+      SPL.toast(sel === 'project' ? 'Todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(P.tempo.project) + ' BPM)' : M.PER_PATTERN ? 'Cada secuencia vuelve a su tempo' : 'Cada banco vuelve a su tempo', 'ok');
     };
     $('ts').onchange = function () { var m = $('ts').value.split('/'); patEdit(function (p) { SPL.edit.setTimeSig(p, Number(m[0]), Number(m[1])); }); };
     $('bars').onchange = function () { var v = SPL.clamp(Math.round(parseFloat($('bars').value) || 1), 1, 64); patEdit(function (p) { SPL.edit.setBars(p, v); }); };
@@ -1371,7 +1383,7 @@
     };
     $('swing').oninput = function () { S.swing = Number($('swing').value); $('swing-v').textContent = S.swing + '%'; SPL.audio.player.swing = S.swing; SPL.audio.player.swingGrid = swingGrid(); };
     var ro = $('rec-offset'); ro.value = SPL.audio.player.recOffsetMs || 0;
-    ro.onchange = function () { var v = SPL.clamp(Math.round(Number(ro.value) || 0), -300, 500); ro.value = v; SPL.audio.player.recOffsetMs = v; try { localStorage.setItem('splive.recOffset', String(v)); } catch (e) { } };
+    ro.onchange = function () { var v = SPL.clamp(Math.round(Number(ro.value) || 0), -300, 500); ro.value = v; SPL.audio.player.recOffsetMs = v; try { localStorage.setItem(SPL.MACHINE.key + '.recOffset', String(v)); } catch (e) { } };
     $('btn-swing').onclick = function () {
       if (S.swing <= 50) { SPL.toast('Sube el swing por encima de 50 % para aplicarlo', 'warn'); return; }
       var pct = S.swing, g = swingGrid();

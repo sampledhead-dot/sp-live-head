@@ -8,7 +8,7 @@
   'use strict';
   var SPL = window.SPL;
   var L = SPL.lib = {};
-  var DB = 'splivehead', STORE = 'projects', dbp = null;
+  var DB = (SPL.MACHINE && SPL.MACHINE.db) || 'splivehead', STORE = 'projects', dbp = null;
 
   function db() {
     if (dbp) return dbp;

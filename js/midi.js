@@ -19,11 +19,12 @@
      A: un canal por banco (1–10 = A–J), notas 36–51 (pad 13 = 36 … pad 1 = 48), como los patrones exportados a MIDI.
      'auto': B, y pasa a A en cuanto llega una nota por los canales 3–10. */
   MI.noteMode = 'auto'; MI.seenA = false;
-  try { MI.noteMode = localStorage.getItem('splive.midiNotes') || 'auto'; } catch (e) { }
-  MI.setNoteMode = function (m) { MI.noteMode = m; MI.seenA = false; try { localStorage.setItem('splive.midiNotes', m); } catch (e) { } };
+  try { MI.noteMode = localStorage.getItem(SPL.MACHINE.key + '.midiNotes') || 'auto'; } catch (e) { }
+  MI.setNoteMode = function (m) { MI.noteMode = m; MI.seenA = false; try { localStorage.setItem(SPL.MACHINE.key + '.midiNotes', m); } catch (e) { } };
   var TA = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3];
   MI.modeInUse = function () { return MI.noteMode === 'A' || (MI.noteMode === 'auto' && MI.seenA) ? 'A' : 'B'; };
   MI.padFromNote = function (note, channel) {        // canal 0-based
+    if (SPL.MACHINE.midiPad) return SPL.MACHINE.midiPad(note, channel, M);
     if (MI.noteMode === 'auto' && channel >= 2 && channel <= 9) MI.seenA = true;
     if (MI.modeInUse() === 'A') {
       if (channel > 9 || note < 36 || note > 51) return null;
@@ -48,8 +49,8 @@
   MI.inputs = function () { var a = []; if (MI.access) MI.access.inputs.forEach(function (i) { a.push(i); }); return a; };
   MI.autoPick = function () {
     if (MI.input && MI.input.state === 'connected') return;
-    var l = MI.inputs(), sp = l.filter(function (i) { return /SP-?404/i.test(i.name || ''); })[0];
-    var saved = null; try { saved = localStorage.getItem('splive.midiIn'); } catch (e) { }
+    var l = MI.inputs(), sp = l.filter(function (i) { return (SPL.MACHINE.midiName || /SP-?404/i).test(i.name || ''); })[0];
+    var saved = null; try { saved = localStorage.getItem(SPL.MACHINE.key + '.midiIn'); } catch (e) { }
     var pick = sp || l.filter(function (i) { return i.id === saved || i.name === saved; })[0];
     if (pick) MI.select(pick.id);
   };
@@ -57,7 +58,7 @@
     if (MI.input) MI.input.onmidimessage = null;
     MI.input = null;
     MI.inputs().forEach(function (i) { if (i.id === id) MI.input = i; });
-    if (MI.input) { MI.input.onmidimessage = function (e) { MI.handle(e.data, e.timeStamp); }; try { localStorage.setItem('splive.midiIn', MI.input.name); } catch (e) { } SPL.step('MIDI: entrada ' + MI.input.name); }
+    if (MI.input) { MI.input.onmidimessage = function (e) { MI.handle(e.data, e.timeStamp); }; try { localStorage.setItem(SPL.MACHINE.key + '.midiIn', MI.input.name); } catch (e) { } SPL.step('MIDI: entrada ' + MI.input.name); }
     if (MI.onList) MI.onList();
   };
   var dup = { k: '', t: 0 };
