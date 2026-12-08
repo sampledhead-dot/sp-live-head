@@ -3,7 +3,7 @@
   'use strict';
   var MACHINE = window.SPL_MACHINE || { id: 'sp', name: 'SP-404MK2', app: 'SP Live Head', key: 'splive', db: 'splivehead', ext: 'splive', me: 'splive', padOrder: 'top', muteMax: 10, tempo: 'bank', feat: {} };
   var SPL = window.SPL = {
-    version: '26.12.33',
+    version: '26.12.34',
     app: MACHINE.app,
     MACHINE: MACHINE,
     opts: {},          // opciones elegidas (se vuelcan en el informe)
@@ -135,7 +135,27 @@
 
   // ---- utilidades comunes ----
   SPL.clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
-  SPL.BANKS = 'ABCDEFGHIJ'.split('');
+  SPL.BANKS = (MACHINE.banks || 'ABCDEFGHIJ').split('');     // SP: 10 bancos A–J · MPC Sample: 8 bancos A–H (pads y secuencias)
+
+  /* ---- formatos de proyecto (los dos en las dos apps): cada lector se registra en SPL.formats[id] =
+     { label, single: RegExp (un archivo suelto), fromZip(zip, nombre) → P | null, fromFiles(lista, nombre) → P | null }.
+     null = «no es de este formato». El proyecto leído se ajusta a la máquina de la app con SPL.model.fitMachine. */
+  SPL.formats = {};
+  function order() { var o = (MACHINE.formats || ['sp', 'mpc']).filter(function (k) { return SPL.formats[k]; }); Object.keys(SPL.formats).forEach(function (k) { if (o.indexOf(k) < 0) o.push(k); }); return o; }
+  async function fit(P) { if (P && SPL.model && SPL.model.fitMachine) SPL.model.fitMachine(P); return P; }
+  SPL.machineIO = {
+    get single() { var r = order().map(function (k) { return SPL.formats[k].single; }).filter(Boolean); return r.length ? { test: function (n) { return r.some(function (x) { return x.test(n); }); } } : null; },
+    fromZip: async function (zip, name) {
+      var o = order();
+      for (var i = 0; i < o.length; i++) { var P = await SPL.formats[o[i]].fromZip(zip, name); if (P) return fit(P); }
+      return null;
+    },
+    fromFiles: async function (items, name) {
+      var o = order();
+      for (var i = 0; i < o.length; i++) { var P = await SPL.formats[o[i]].fromFiles(items, name); if (P) return fit(P); }
+      throw new Error('No encuentro un proyecto en lo que has elegido: abre la carpeta del proyecto de la SP-404MK2 (la que contiene PADCONF.BIN, PTN y SMPL), la del proyecto de la MPC Sample (la que contiene el .xpj y su carpeta «…_[ProjectData]») o su .zip.');
+    }
+  };
   SPL.padLabel = function (bank, idx) { return bank + String(idx + 1).padStart(2, '0'); };
   SPL.fmtBpm = function (b) { return (Math.round(b * 10) / 10).toString(); };
 })();

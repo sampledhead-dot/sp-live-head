@@ -538,60 +538,9 @@
     return p0 + 1;
   };
 
-  /* ---------- un proyecto de la app → archivos de un proyecto de la SP (PADCONF, SMPL, PTN) ----------
-     PADCONF.BIN (52 000 B, big-endian, versión 3), igual que los de la SP del usuario: cabecera fija, 28 ajustes en 0x10
-     (tempo del proyecto, volúmenes, tempos de banco = BPM×100<<1), nombre en 0x80, 160 fichas de 43 palabras en 0xA0,
-     160 nombres de 24 B en 0x6C20 (vacío = 23 espacios), 160 bloques de 128 B a FF en 0x7B20. Sin PICTURE (la SP pone las suyas). */
-  var PC_HEAD = [0x52, 0x46, 0x50, 0x44, 0, 0, 0, 0xA0, 3, 0, 0, 0, 0, 0, 0x7A, 0x80];
-  var PC_SET = [9000, 0, 0, 0x40, 0x40, 0x40, 0, 0x20, 0x20, 0x20, 0x20, 0x20];
-  var PAD_DEF = { 3: 127, 4: 1, 6: 1, 9: 9000, 16: 10000, 17: 1, 18: 64, 20: 1, 21: 2, 23: 100 };
+  /* El proyecto de la SP a partir del modelo está en spfile.js (común con MPC-Head). */
+  V.buildProjectFiles = function (P, name, prog) { return SPL.spfile.build(P, name, prog); };
   function asciiName(s, n) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, n); }
-  function wavToSmp(pad) {                      // muestra de 16 bit a 48 kHz: se pasa tal cual (sin volver a cuantizar)
-    var w = M.parseWav(pad.data); if (!w || w.bits !== 16 || w.sr !== 48000 || w.format !== 1 || w.ch < 1 || w.ch > 2) return null;
-    var pcm = pad.data.subarray(w.dataAt, w.dataAt + w.frames * w.ch * 2), n = pcm.length, out = new Uint8Array(512 + n);
-    out.set(S4().smpHeader(n, w.ch), 0);
-    for (var i = 0; i < n; i += 2) { out[512 + i] = pcm[i + 1]; out[513 + i] = pcm[i]; }
-    return { smp: out, ch: w.ch, frames: n / 2 / w.ch, ratio: 1 };
-  }
-  V.buildProjectFiles = async function (P, name, prog) {
-    prog = prog || function () { };
-    var Q = SPL.sp, pc = new Uint8Array(52000), dv = new DataView(pc.buffer), files = [];
-    pc.set(PC_HEAD, 0);
-    var T = M.ensureTempo(P), tempos = T.banks.slice(0, 10), b;
-    PC_SET.forEach(function (v, i) { dv.setUint32(0x10 + i * 4, v, false); });
-    dv.setUint32(0x10, ((Math.round(SPL.clamp(T.project, 40, 200) * 100) & 0xFFFF) | ((T.sel === 'project' ? 1 : 0) << 16)) >>> 0, false);
-    for (b = 0; b < 10; b++) dv.setUint32(0x10 + (12 + b) * 4, (Math.round(SPL.clamp(tempos[b], 40, 200) * 100) & 0xFFFF) << 1, false);
-    var nm = asciiName(name || P.name || 'SP LIVE HEAD', 31); for (var c = 0; c < 31; c++) pc[0x80 + c] = c < nm.length ? nm.charCodeAt(c) : 0x20;
-    for (var i = 0; i < 160; i++) {
-      Object.keys(PAD_DEF).forEach(function (k) { dv.setUint32(0xA0 + i * 172 + k * 4, PAD_DEF[k], false); });
-      for (c = 0; c < 23; c++) pc[0x6C20 + i * 24 + c] = 0x20;
-    }
-    pc.fill(0xFF, 0x7B20, 0x7B20 + 160 * 128);
-    var pads = P.pads.filter(M.hasSound);
-    for (var j = 0; j < pads.length; j++) {
-      var pad = pads[j], idx = V.padIndex(pad.id), at = 0xA0 + idx * 172;
-      prog(j / Math.max(1, pads.length), 'Preparando muestra ' + pad.id + ' (' + (j + 1) + '/' + pads.length + ')');
-      var cv = wavToSmp(pad);
-      if (!cv) { var a = await to48k(pad); cv = { smp: S4().smpFromFloat(a.L, a.R), ch: 2, frames: a.frames, ratio: a.ratio }; }
-      var bpf = 2 * cv.ch, r = cv.ratio;
-      var s0 = Math.round(pad.start * r), e0 = Math.min(cv.frames, Math.round(pad.end * r)), lt = Math.max(s0, Math.min(e0 - 1, Math.round(pad.loopTop * r)));
-      var w = (pad.spRaw || []).slice(0, 43); for (var k = 0; k < 43; k++) if (w[k] == null) w[k] = PAD_DEF[k] || 0;
-      w[0] = cv.smp.length; w[1] = 512 + s0 * bpf; w[2] = 512 + e0 * bpf; w[11] = 512 + lt * bpf;
-      w[3] = SPL.clamp(pad.level == null ? 127 : pad.level, 0, 127); w[4] = pad.gate ? 1 : 0; w[5] = pad.loop ? 0x7FFFFFFF : 0;
-      w[7] = pad.mute || 0; w[18] = 64 + SPL.clamp(pad.pan || 0, -50, 50);
-      w[15] = M.playMode(pad); w[22] = SPL.clamp(pad.attack | 0, 0, 127); w[23] = SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100); w[24] = SPL.clamp(pad.release | 0, 0, 127); w[20] = M.busOf(pad);
-      if (pad.vinyl === false) { w[17] = 0; w[13] = SPL.clamp(pad.pitch | 0, -12, 12) >>> 0; w[14] = SPL.clamp(pad.fine | 0, -100, 100) >>> 0; }
-      else { w[17] = 1; w[13] = 0; w[14] = 0; w[16] = SPL.clamp(M.spSpeed(pad), M.SPEED_MIN, M.SPEED_MAX); }
-      for (k = 0; k < 43; k++) dv.setUint32(at + k * 4, w[k] >>> 0, false);
-      var pn = asciiName(pad.name || pad.id, 23); for (c = 0; c < 24; c++) pc[0x6C20 + idx * 24 + c] = c < pn.length ? pn.charCodeAt(c) : 0;
-      files.push(['SMPL/BANK' + (Math.floor(idx / 16) + 1) + '-' + String(idx % 16 + 1).padStart(2, '0') + '.SMP', cv.smp]);
-      pad.spRaw = w.slice(0, 25);
-    }
-    var lost = 0;
-    P.patterns.forEach(function (pat) { var rr = Q.patternToPtn(P, pat); files.push([Q.patFile(pat.id), rr.bytes]); lost += rr.lostExtra; });
-    files.unshift(['PADCONF.BIN', pc]);
-    return { files: orderFiles(files), tempos: tempos, lostExtra: lost };
-  };
   /* Un zip de la app (copia de la SP o carpeta PROJECT_xx comprimida) → archivos tal cual, relativos a la carpeta del proyecto */
   V.filesFromSpZip = async function (blobOrBuf) {
     var z = await JSZip.loadAsync(blobOrBuf), names = Object.keys(z.files).filter(function (n) { return !z.files[n].dir; });

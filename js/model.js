@@ -12,7 +12,7 @@
   'use strict';
   var SPL = window.SPL;
   var M = SPL.model = {};
-  var BANKS = M.BANKS = 'ABCDEFGHIJ'.split('');
+  var BANKS = M.BANKS = SPL.BANKS.slice();     // los de la máquina (SP A–J, MPC A–H)
   var COLORS = ['#ff8a3d', '#f2c14e', '#7bd389', '#4fc3f7', '#b39ddb', '#f48fb1', '#ffb74d', '#aed581', '#80cbc4', '#e57373'];
 
   var MCH = M.MACHINE = SPL.MACHINE || { padOrder: 'top', tempo: 'bank', muteMax: 10, feat: {} };
@@ -33,6 +33,13 @@
   M.dbLevel = MCH.levelScale === 'mpc'
     ? function (db) { if (!isFinite(db) || db < -74) return 0; return db >= 0 ? Math.min(127, Math.round(100 + db / 6 * 27)) : Math.max(1, Math.round(100 * Math.pow(10, db / 37))); }
     : function (db) { return !isFinite(db) ? 0 : Math.max(0, Math.min(127, Math.round(127 * Math.pow(10, db / 20)))); };
+  /* las dos escalas, para convertir proyectos de una máquina a otra */
+  M.SCALES = {
+    sp: { db: function (lv) { return lv <= 0 ? -Infinity : 20 * Math.log10(lv / 127); }, level: function (db) { return !isFinite(db) ? 0 : Math.max(0, Math.min(127, Math.round(127 * Math.pow(10, db / 20)))); } },
+    mpc: { db: function (lv) { if (lv <= 0) return -Infinity; return lv <= 100 ? 37 * Math.log10(lv / 100) : 6 * (Math.min(lv, 127) - 100) / 27; },
+      level: function (db) { if (!isFinite(db) || db < -74) return 0; return db >= 0 ? Math.min(127, Math.round(100 + db / 6 * 27)) : Math.max(1, Math.round(100 * Math.pow(10, db / 37))); } }
+  };
+  M.SCALE_ID = MCH.levelScale === 'mpc' ? 'mpc' : 'sp';
   M.levelGain = function (lv) { var d = M.levelDb(lv); return isFinite(d) ? Math.pow(10, d / 20) : 0; };
   M.beatsPerBar = function (p) { return p.tsNum * 4 / p.tsDen; };
   M.cmpId = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
@@ -116,6 +123,84 @@
       keep.forEach(function (n) { n.d = Math.max(0.01, Math.min(n.d, L - n.t)); out.push(n); });
     });
     return out.sort(function (x, y) { return x.t - y.t || x.k - y.k; });
+  };
+
+  /* ---------- un proyecto de la otra máquina → esta (al abrir) ----------
+     SP Live Head abre proyectos de la MPC Sample y MPC-Head los de la SP-404MK2. El lector deja P.levelScale ('sp' | 'mpc');
+     aquí se pasan los niveles a la escala de esta máquina (por dB), los grupos de silencio a su rango, los bancos de pads y de
+     patrones a los suyos (la MPC Sample solo tiene A–H: los de I y J van a bancos libres o, si no caben, se quitan con aviso)
+     y el tempo a su forma (SP: por banco; MPC: por secuencia). */
+  M.fitMachine = function (P) {
+    var W = P.warnings = P.warnings || [];
+    var src = P.levelScale || M.SCALE_ID, dst = M.SCALE_ID;
+    if (src !== dst && M.SCALES[src]) P.pads.forEach(function (pad) { if (pad.level != null) pad.level = M.SCALES[dst].level(M.SCALES[src].db(pad.level)); });
+    P.levelScale = dst;
+    var mm = MCH.muteMax || 10, mc = 0;
+    P.pads.forEach(function (pad) { if ((pad.mute | 0) > mm) { pad.mute = 0; mc++; } });
+    if (mc) W.push(mc + ' pad(s) tenían un grupo de silencio mayor que ' + mm + ' (el máximo de la ' + (MCH.name || 'máquina') + '): se ha quitado.');
+    // bancos de pads
+    var allowed = BANKS, moved = [], lostPads = 0, lostNotes = 0;
+    var badPadBanks = []; P.pads.forEach(function (p) { if (allowed.indexOf(p.bank) < 0 && badPadBanks.indexOf(p.bank) < 0) badPadBanks.push(p.bank); });
+    badPadBanks.sort();
+    var freePad = allowed.filter(function (b) { return !P.pads.some(function (p) { return p.bank === b; }) && !P.patterns.some(function (pt) { return (pt.clips[b] || []).length; }); });
+    var bankMap = {};
+    badPadBanks.forEach(function (b) { var nb = freePad.shift(); bankMap[b] = nb || null; if (nb) moved.push('pads ' + b + ' → ' + nb); });
+    if (badPadBanks.length) {
+      var keep = [];
+      P.pads.forEach(function (p) {
+        if (allowed.indexOf(p.bank) >= 0) { keep.push(p); return; }
+        var nb = bankMap[p.bank]; if (!nb) { lostPads++; return; }
+        var old = p.id; p.bank = nb; p.id = M.padLabel(nb, p.index); keep.push(p);
+        P.patterns.forEach(function (pt) { if (pt.clips[old]) { pt.clips[p.id] = pt.clips[old]; delete pt.clips[old]; } });
+      });
+      P.pads = keep; P.padById = {}; keep.forEach(function (p) { P.padById[p.id] = p; });
+      P.patterns.forEach(function (pt) {
+        Object.keys(pt.clips).forEach(function (k) {
+          if (k.length !== 1 || allowed.indexOf(k) >= 0) { if (k.length > 1 && !P.padById[k]) { lostNotes += pt.clips[k].length; delete pt.clips[k]; } return; }
+          var nb = bankMap[k]; if (nb) { pt.clips[nb] = (pt.clips[nb] || []).concat(pt.clips[k]); } else lostNotes += pt.clips[k].length;
+          delete pt.clips[k];
+        });
+      });
+    }
+    // bancos de patrones
+    var badPat = P.patterns.filter(function (pt) { return allowed.indexOf(pt.id[0]) < 0; }), lostPats = 0;
+    if (badPat.length) {
+      var used = {}; P.patterns.forEach(function (pt) { used[pt.id[0]] = 1; });
+      var freeP = allowed.filter(function (b) { return !used[b]; }), pmap = {};
+      badPat.forEach(function (pt) {
+        var b = pt.id[0]; if (!(b in pmap)) { pmap[b] = freeP.shift() || null; if (pmap[b]) moved.push('patrones ' + b + ' → ' + pmap[b]); }
+        if (!pmap[b]) { lostPats++; pt._drop = true; return; }
+        var nid = pmap[b] + pt.id.slice(1);
+        if (P.tempo && P.tempo.pats && P.tempo.pats[pt.id]) { P.tempo.pats[nid] = P.tempo.pats[pt.id]; delete P.tempo.pats[pt.id]; }
+        pt.id = nid;
+      });
+      P.patterns = P.patterns.filter(function (pt) { return !pt._drop; });
+      P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    }
+    if (moved.length) W.push('La ' + (MCH.name || 'máquina') + ' solo tiene los bancos ' + allowed[0] + '–' + allowed[allowed.length - 1] + ': ' + moved.join(', ') + '.');
+    if (lostPads || lostPats) W.push('No caben en los bancos ' + allowed[0] + '–' + allowed[allowed.length - 1] + ': ' + (lostPads ? lostPads + ' pad(s)' : '') + (lostPads && lostPats ? ' y ' : '') + (lostPats ? lostPats + ' patrón(es)' : '') + ' (se han quitado' + (lostNotes ? ', con ' + lostNotes + ' nota(s)' : '') + ').');
+    if (P.bankLabels) Object.keys(P.bankLabels).forEach(function (b) { if (allowed.indexOf(b) < 0) delete P.bankLabels[b]; });
+    // tempo
+    if (P.tempo) {
+      if (M.PER_PATTERN) {
+        if (!P.tempo.pats) { P.tempo.pats = {}; P.patterns.forEach(function (pt) { if (pt.bpm > 0) P.tempo.pats[pt.id] = pt.bpm; }); }
+      } else if (P.tempo.pats) {
+        var diff = [];
+        BANKS.forEach(function (b, bi) {
+          var ps = P.patterns.filter(function (pt) { return pt.id[0] === b; }); if (!ps.length) return;
+          var t0 = P.tempo.pats[ps[0].id] || ps[0].bpm; P.tempo.banks[bi] = t0;
+          if (ps.some(function (pt) { return Math.abs((P.tempo.pats[pt.id] || pt.bpm) - t0) > 0.005; })) diff.push(b);
+        });
+        if (diff.length) W.push('En la SP el tempo es del banco de patrones: los bancos ' + diff.join(', ') + ' tenían secuencias con tempos distintos y toman el de la primera.');
+        delete P.tempo.pats;
+        if (P.tempo.sel !== 'project') P.patterns.forEach(function (pt) { pt.bpm = P.tempo.banks[M.bankOf(pt.id)]; });
+      }
+    }
+    if (MCH.tsGlobal && P.patterns.length > 1) {
+      var ts = P.patterns.map(function (pt) { return pt.tsNum + '/' + pt.tsDen; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      if (ts.length > 1) W.push('En la ' + MCH.name + ' todas las secuencias tienen el mismo compás; este proyecto tiene varios (' + ts.join(', ') + '): se conservan, pero al cambiar el compás en la app cambia en todas.');
+    }
+    return P;
   };
 
   // ---------- pistas derivadas ----------
@@ -499,6 +584,8 @@
     var j = JSON.parse(await zip.file('project.json').async('string'));
     if (j.app !== 'SP Live Head' && j.app !== 'MPC-Head') throw new Error('Este project.json no es de SP Live Head ni de MPC-Head.');
     var P = { v: 2, name: j.name || 'Proyecto', origin: j.origin || '', pads: [], padById: {}, patterns: [], tracks: [], warnings: j.warnings || [] };
+    // escala de los niveles: la de la app que lo guardó (MPC-Head = MPC; SP Live Head y los antiguos = SP)
+    P.levelScale = j.machine === 'mpc' || (!j.machine && j.app === 'MPC-Head') ? 'mpc' : 'sp';
     for (var i = 0; i < (j.pads || []).length; i++) {
       var q = j.pads[i], pad = M.newPad(P, q.id);
       PADKEYS.forEach(function (k) { if (q[k] !== undefined) pad[k] = q[k]; });

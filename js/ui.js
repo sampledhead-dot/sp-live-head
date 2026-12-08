@@ -90,6 +90,7 @@
         SPL.step('Carpeta elegida: ' + SPL.file.name + ' (' + items.length + ' archivos)');
         P = await SPL.machineIO.fromFiles(items, SPL.file.name);
       }
+      M.fitMachine(P);      // proyecto de la otra máquina (o de la otra app) → esta: niveles, bancos, tempo, grupos
       await loadProject(P);
     } catch (err) {
       SPL.fail(err, 'abrir proyecto');
@@ -574,7 +575,7 @@
     if (!list.length) { SPL.toast('No hay audios (WAV, AIFF, MP3, FLAC, OGG, M4A)', 'warn'); return; }
     if (list.length === 1) return loadAudioIntoPad(startId, list[0]);
     var b0 = SPL.BANKS.indexOf(startId[0]), i0 = Number(startId.slice(1)) - 1, ids = [];
-    for (var k = b0 * 16 + i0; k < 160 && ids.length < list.length; k++) ids.push(SPL.padLabel(SPL.BANKS[Math.floor(k / 16)], k % 16));
+    for (var k = b0 * 16 + i0; k < SPL.BANKS.length * 16 && ids.length < list.length; k++) ids.push(SPL.padLabel(SPL.BANKS[Math.floor(k / 16)], k % 16));
     var extra = list.length - ids.length;
     var busy = ids.filter(function (id) { return M.hasSound(P.padById[id]); });
     if (busy.length && !confirm(list.length + ' audios irán de ' + ids[0] + ' a ' + ids[ids.length - 1] + '. ' + busy.length + ' de esos pads ya tienen muestra (' + busy.slice(0, 6).join(', ') + (busy.length > 6 ? '…' : '') + ') y se sustituirán. ¿Seguir?')) return;
@@ -884,7 +885,7 @@
   }
   function nextFree(fromBank) {
     var P = S.P;
-    for (var k = 0; k < 10; k++) { var b = SPL.BANKS[(SPL.BANKS.indexOf(fromBank) + k) % 10]; for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (!M.patternById(P, id)) return id; } }
+    for (var k = 0; k < SPL.BANKS.length; k++) { var b = SPL.BANKS[(SPL.BANKS.indexOf(fromBank) + k) % SPL.BANKS.length]; for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (!M.patternById(P, id)) return id; } }
     return null;
   }
 
@@ -1233,7 +1234,7 @@
     for (var k = 0; k < items.length; k++) {
       var it = items[k]; if (!it.wav) continue;
       var id = start && k === 0 ? start : null;
-      if (!id) { for (var b = 0; b < 10 && !id; b++) { var bank = SPL.BANKS[(SPL.BANKS.indexOf(S.padBank) + b) % 10]; for (var i = 0; i < 16; i++) { var c = SPL.padLabel(bank, i); if (!P.padById[c]) { id = c; break; } } } }
+      if (!id) { for (var b = 0; b < SPL.BANKS.length && !id; b++) { var bank = SPL.BANKS[(SPL.BANKS.indexOf(S.padBank) + b) % SPL.BANKS.length]; for (var i = 0; i < 16; i++) { var c = SPL.padLabel(bank, i); if (!P.padById[c]) { id = c; break; } } } }
       if (!id) { SPL.toast('No quedan pads libres', 'warn'); break; }
       await loadAudioIntoPad(id, new File([it.wav], String(it.name || 'audio').replace(/[\\\/:*?"<>|]+/g, '-').slice(0, 60) + '.wav', { type: 'audio/wav' }));
       used++;
@@ -1249,6 +1250,26 @@
     SPL.downloadBlob(new Blob([r.bytes], { type: 'audio/midi' }), M.cleanName(P.name || SPL.app) + ' ' + pat.id + '.mid');
     status('Patrón ' + pat.id + ' exportado a MIDI: ' + r.notes + ' nota(s) en ' + r.tracks + ' pista(s)');
   }
+  /* Convertir: el proyecto abierto como proyecto de la SP-404MK2 o de la MPC Sample (zip para la tarjeta o para abrir en la otra app) */
+  async function exportAs(kind) {
+    var P = S.P; if (!P) return;
+    try {
+      SPL.audio.player.stop(true);
+      var label = kind === 'sp' ? 'SP-404MK2' : 'MPC Sample';
+      status('Convirtiendo a proyecto de la ' + label + '…');
+      SPL.step('Exportar como proyecto de la ' + label);
+      var r = kind === 'sp' ? await SPL.spfile.exportZip(P, function (f, t) { status(t); }) : await SPL.mpc.exportZip(P);
+      SPL.downloadBlob(r.blob, r.name);
+      status('Proyecto de la ' + label + ' descargado: ' + r.name);
+      var w = el('div');
+      w.appendChild(el('p', null, kind === 'sp'
+        ? 'Dentro va la carpeta PROJECT_01 (PADCONF.BIN, SMPL y PTN). Para llevarlo a la SP: ábrelo en SP Live Head y usa «Enviar el proyecto a la SP-404MK2» con la SP por USB.'
+        : 'Dentro va la carpeta del proyecto (el .xpj y su carpeta «…_[ProjectData]»). Cópiala a MPC-Sample/Projects de la tarjeta de la MPC (SD Card Access o Melodee) y ábrela desde Project › Load.'));
+      if (r.warnings && r.warnings.length) { w.appendChild(el('p', null, 'Avisos de la conversión:')); r.warnings.forEach(function (t) { w.appendChild(el('p', 'note', '• ' + t)); }); }
+      modal('Proyecto de la ' + label, w, [{ label: 'Cerrar' }]);
+    } catch (e) { SPL.fail(e, 'exportar como proyecto de la ' + kind); }
+  }
+  U.exportAs = exportAs;
   function setupMenu() {
     var H = SHC();
     if (!H || !H.ui || !H.ui.menu) { $('btn-menu').hidden = true; return; }
@@ -1268,6 +1289,9 @@
         it('Guardar patrones en la ' + MCH.name, '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(FEAT.usb && S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has),
+        it('Exportar como proyecto de la SP-404MK2 (.zip)', '🔁', function () { exportAs('sp'); }, MCH.id === 'sp' ? 'Para la tarjeta o para enviarlo a la SP' : 'Convertir para la SP-404MK2 (se abre en SP Live Head)', has),
+        it('Exportar como proyecto de la MPC Sample (.zip)', '🔁', function () { exportAs('mpc'); }, MCH.id === 'mpc' ? 'Para la tarjeta de la MPC (MPC-Sample/Projects)' : 'Convertir para la MPC Sample (se abre en MPC-Head y en la MPC)', has),
+        it('Enviar el proyecto a la MPC Sample…', '⬆', function () { SPL.dev.sendDialog(U); }, 'Con Melodee por USB-C o la tarjeta en SD Card Access', function () { return has() && !!(SPL.dev && SPL.dev.sendDialog); }),
         it('Exportar el patrón a MIDI (.mid)', '🎼', exportMidi, 'Una pista por pista de Ableton', function () { return !!(S.P && S.pat); }), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
@@ -1372,7 +1396,15 @@
       tempoRefresh();
       SPL.toast(sel === 'project' ? 'Todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(P.tempo.project) + ' BPM)' : M.PER_PATTERN ? 'Cada secuencia vuelve a su tempo' : 'Cada banco vuelve a su tempo', 'ok');
     };
-    $('ts').onchange = function () { var m = $('ts').value.split('/'); patEdit(function (p) { SPL.edit.setTimeSig(p, Number(m[0]), Number(m[1])); }); };
+    $('ts').onchange = function () {
+      var m = $('ts').value.split('/');
+      patEdit(function (p) { SPL.edit.setTimeSig(p, Number(m[0]), Number(m[1])); });
+      if (MCH.tsGlobal && S.P) {      // MPC Sample: un compás para todas las secuencias del proyecto
+        var n = 0;
+        S.P.patterns.forEach(function (q) { if (q !== S.pat && (q.tsNum !== Number(m[0]) || q.tsDen !== Number(m[1]))) { var b = SPL.edit.snapshot(q); SPL.edit.setTimeSig(q, Number(m[0]), Number(m[1])); SPL.edit.commit(q, b); n++; } });
+        if (n) { SPL.toast('En la ' + MCH.name + ' el compás es de todo el proyecto: cambiado en ' + (n + 1) + ' secuencias', 'ok'); U.changed(); }
+      }
+    };
     $('bars').onchange = function () { var v = SPL.clamp(Math.round(parseFloat($('bars').value) || 1), 1, 64); patEdit(function (p) { SPL.edit.setBars(p, v); }); };
     $('btn-double').onclick = function () { patEdit(function (p) { if (p.beats < 64 * 4) SPL.edit.double(p); }); };
     $('grid').onchange = function () { S.grid = $('grid').value; SPL.audio.player.swingGrid = swingGrid(); $('btn-quant').disabled = (S.grid === 'free'); SPL.roll.redraw(); };

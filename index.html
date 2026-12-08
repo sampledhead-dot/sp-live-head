@@ -44,7 +44,7 @@
   <section id="welcome" class="welcome">
     <div class="drop">
       <h1>Abre un proyecto de la SP-404MK2</h1>
-      <p>La <b>carpeta del proyecto</b> (la que tiene <code>PADCONF.BIN</code>, <code>PTN</code> y <code>SMPL</code>), su <b>.zip</b>, o directamente desde la SP conectada por <b>USB</b>.
+      <p>La <b>carpeta del proyecto</b> (la que tiene <code>PADCONF.BIN</code>, <code>PTN</code> y <code>SMPL</code>), su <b>.zip</b>, o directamente desde la SP conectada por <b>USB</b>. También abre proyectos de la <b>MPC Sample</b> (<code>.xpj</code> con su carpeta, o su .zip) y los convierte; exporta como proyecto de la SP-404MK2 o de la MPC Sample.
       También abre proyectos guardados con la app (<code>.splive</code>) y los zip de Ableton Live que genera.<br>
       Edita notas y pads como en la SP (inicio/fin, ONE SHOT · GATE · LOOP, REVERSE, nivel, tono…), tempo, cuantización y swing; guarda en la app, exporta escenas a WAV/MP3 o a <b>Ableton Live 12</b>.</p>
       <div class="welcome-btns">
@@ -128,7 +128,7 @@
   <div id="toasts"></div>
   <div id="modal" class="modal" hidden><div class="modal-box"><h2 id="modal-title"></h2><div id="modal-body"></div><div id="modal-foot" class="modal-foot"></div></div></div>
 </div>
-<input id="file" type="file" accept=".zip,.splive,application/zip" hidden>
+<input id="file" type="file" accept=".zip,.splive,.mpchead,.xpj,application/zip" hidden>
 <input id="folder" type="file" webkitdirectory directory multiple hidden>
 <input id="audio-file" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a" multiple hidden>
 <input id="audio-folder" type="file" webkitdirectory directory multiple hidden>
@@ -142,6 +142,8 @@
 <script src="js/model.js"></script>
 <script src="js/als.js"></script>
 <script src="js/sp404.js"></script>
+<script src="js/mpc.js"></script>
+<script src="js/spfile.js"></script>
 <script src="js/live.js"></script>
 <script src="js/sp404link.js"></script>
 <script src="js/splink-ext.js"></script>

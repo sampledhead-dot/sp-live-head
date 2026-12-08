@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.33 (05-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.34 (08-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -17,11 +17,16 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 
 ## Arquitectura
 **Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
-(`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js`,
+(`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js,
+sp404.js, spfile.js, mpc.js`,
 `css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
 (`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
 grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
-archivos propios (SP: `sp404.js`, `sp404link.js`, `splink-ext.js`, `sp-device.js`; cada uno define `SPL.machineIO` y `SPL.dev`).
+archivos propios (SP: `sp404link.js`, `splink-ext.js`, `sp-device.js`; MPC: `mpc-device.js`; cada uno define `SPL.dev`).
+**Formatos** (26.12.34): `SPL.formats.sp` (sp404.js) y `SPL.formats.mpc` (mpc.js) leen proyectos; `SPL.machineIO` prueba primero
+el de la máquina (`MACHINE.formats`) y `model.fitMachine(P)` adapta el proyecto a la máquina (bancos `MACHINE.banks`, niveles por dB
+entre escalas `M.SCALES`, grupos, tempo por banco ⇄ por patrón, compás). Escribir: `SPL.spfile.exportZip` (PADCONF/SMP/PTN, también
+para enviar por USB) y `SPL.mpc.exportZip` (.xpj + `_[ProjectData]`).
 Al tocar un archivo común, probar las dos apps (las pruebas de aquí y `../mpc-head/tests/mpc_open.py`).
 JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de sh-core), sin servidor ni compilación. La web está en la raíz del repo (GitHub Pages).
 | Archivo | Qué hace |
@@ -110,9 +115,16 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `fastptn.py`: guardar patrones rápido (la SP carga los PTN escritos y borra A06 sin borrar el proyecto; muestras sin reenviar; reabierto = lo editado), rápido rechazado → completo, ENVELOPE de PROJECT_09 del usuario (A01 17/100/12), sonido con ATTACK 127 y HOLD 50 %, PING-PONG, palabras 15/22–24 a la SP, `.splive`, Ableton (fundidos 402/284 ms y vuelta) y exportar a MIDI (= notas del .als, tempo y compás, con mido).
 - (`fastptn.py` también: arrastrar A y H sobre la onda → ATTACK 32 y HOLD 60, deslizadores al día, S y E quietos; el informe anota lo leído en vivo de cada pad frente a PADCONF.)
 - `buses.py`: bus de cada pad leído de PROJECT_09_fx_mode_A del usuario (A01 BUS 1, A02 BUS 2, A03 DRY), «BUS FX» en el editor, Live con buses tipo A y B (pistas por bus, retornos vacíos, envíos antes del fader, faders, BUS 1 → BUS 2, ids, validador), sin buses igual que antes y con las mismas notas, volver a abrir el zip (buses y notas), `.splive`, PADCONF para la SP (palabra 20), parámetro 0x7A y la ventana de exportar (por defecto, recordar el tipo, sin buses).
+- `convert.py` (26.12.34): SP → proyecto de la MPC Sample (zip, cabecera, 9 secuencias en su sitio, tempo de cada banco, 3/4, copias
+  afinadas del pad cromático, 593 notas) abierto en MPC-Head y otra vez aquí (nivel 127 ⇄ 100); MPC → SP (PADCONF, SMP, PTN, tempos,
+  niveles, tono, grupo, GATE, REVERSE, compás); MPC-Head abre proyectos de la SP y pasa los bancos I–J a A–H; compás único en la MPC.
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
 ## Límites conocidos (26.12.28)
+- **Convertir a proyecto de la MPC Sample** (26.12.34): probado abriendo el resultado en MPC-Head y aquí, **no en una MPC real**.
+  En la MPC: bancos I–J a bancos libres A–H (o se pierden, con aviso), pads cromáticos como copias afinadas en pads libres, BUS FX,
+  PING-PONG, HOLD, VINYL y roll no existen; el tempo de cada banco va a cada secuencia. Abrir proyectos de la MPC aquí: grupos 11–16
+  se quitan, el tempo del banco es el de su primera secuencia, nivel por dB (más de 0 dB se queda en 127).
 - **Buses de efectos en Ableton** (26.12.28): **no se ha abierto en Ableton Live real** un set con los buses generado por la app (pasa el validador y tiene la estructura del set del usuario). Los efectos de la SP no se pasan (no están en el proyecto): hay que ponerlos en BUS 1 y BUS 2. El tipo A en serie usa un envío de retorno a retorno (BUS 1 → BUS 2), que en Live se activa por pista de retorno: sin comprobar que Live lo respete al abrir. Los buses 3 y 4 de la SP (efectos master) no se exportan.
 - **ENVELOPE leída en vivo** (informe del usuario 04-12 22:17: la app enseñaba ATTACK 0 y la SP 17): sin explicar todavía; al abrir el proyecto actual de la SP, el informe anota ahora para cada pad lo leído en vivo (palabras 19–26) y lo que no coincide con PADCONF.BIN. Los cambios hechos en la propia SP se ven en la app al volver a abrir el proyecto.
 - **Guardar patrones «rápido»** (como la app de Roland: `PTN…BIN` + `AC`): probado con la SP simulada, **no con la SP real**. Si la SP no muestra el cambio, guardar otra vez sin «Rápido». El informe anota la respuesta de la SP (`2C`) y el estado de los patrones (`2B`).
@@ -139,6 +151,9 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.34** (08-12-2026) — **Convertir proyectos** (petición del usuario): «Exportar como proyecto de la SP-404MK2 (.zip)» y
+  «Exportar como proyecto de la MPC Sample (.zip)»; abre también proyectos de la MPC Sample (.xpj). Base común ampliada (sp404.js,
+  spfile.js y mpc.js compartidos con MPC-Head; `SPL.formats`, `model.fitMachine`). Prueba nueva `convert.py` (24 pruebas).
 - **26.12.33** (05-12-2026) — Base común con la app nueva **MPC-Head** (la SP Live Head de la MPC Sample): `js/machine.js` y `tools/share.js`; sin cambios para el usuario (las 23 pruebas siguen igual).
 - **26.12.28** (04-12-2026) — **Buses de efectos de la SP en Ableton** (petición del usuario, con el set de Live que hizo con dos retornos): al exportar a Live, pistas de retorno «BUS 1» y «BUS 2» y cada banco separado por bus («Banco A · BUS 1»…), sonando como en la SP (solo a través del bus); tipo A (serie) o B (paralelo) en la ventana de exportar. **BUS FX** (DRY, BUS 1, BUS 2) en el editor del pad, también a la SP.
 - **26.12.27** (04-12-2026) — **ENVELOPE editable sobre la onda** (petición del usuario, como en la pantalla de la SP): la envolvente se dibuja encima de la forma de onda y se arrastran sus puntos A (fin de la subida), R (principio de la bajada) y H (dónde acaba lo que suena); los deslizadores lo siguen. Diagnóstico en el informe de lo que la SP da en vivo para cada pad (ATTACK 0 en la app con 17 en la SP).
