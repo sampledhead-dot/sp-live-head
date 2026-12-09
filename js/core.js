@@ -3,7 +3,7 @@
   'use strict';
   var MACHINE = window.SPL_MACHINE || { id: 'sp', name: 'SP-404MK2', app: 'SP Live Head', key: 'splive', db: 'splivehead', ext: 'splive', me: 'splive', padOrder: 'top', muteMax: 10, tempo: 'bank', feat: {} };
   var SPL = window.SPL = {
-    version: '26.12.35',
+    version: '26.12.37',
     app: MACHINE.app,
     MACHINE: MACHINE,
     opts: {},          // opciones elegidas (se vuelcan en el informe)
