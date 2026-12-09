@@ -1,4 +1,4 @@
-/* sh-core.js — base común de las apps de Sampled Head (v1.8.2: MPC-Head (mpchead) y melodee.get · v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
+/* sh-core.js — base común de las apps de Sampled Head (v1.8.3: la copia de datos incluye los proyectos del Sample Pack Builder · v1.8.2: MPC-Head (mpchead) y melodee.get · v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
  * Copia de este archivo en cada app (no editar allí: se edita en SH-apps/sh-core y se reparte con
  * `node sh-core/sync.js`).
  *
@@ -28,7 +28,7 @@
 (function (G) {
   'use strict';
   if (G.SH && G.SH.core) return;
-  const VERSION = '1.8.2';
+  const VERSION = '1.8.3';
   const BASE = 'https://sampledhead-dot.github.io/';
   const D = G.shDesktop || null;                 // API del envoltorio de escritorio (preload), si existe
 
@@ -267,7 +267,7 @@
     tuner: { idb: [], ls: k => k.startsWith('sampledhead.tuner') },
     tonopad: { idb: ['tonopad'], ls: k => k.startsWith('tonopad.') },
     chuleta: { idb: [], ls: k => k.startsWith('chuleta') },
-    spb: { idb: [], ls: k => k.startsWith('spb') },
+    spb: { idb: ['spb-projects'], ls: k => k.startsWith('spb') },   // 1.8.3: proyectos del Sample Pack Builder
     splive: { idb: ['splivehead'], ls: k => k.startsWith('splive.') },
     mpchead: { idb: ['mpchead'], ls: k => k.startsWith('mpchead.') }
   };
