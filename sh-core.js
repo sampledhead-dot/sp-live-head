@@ -1,4 +1,4 @@
-/* sh-core.js — base común de las apps de Sampled Head (v1.8.4: descripciones de «Otras apps» al día · v1.8.3: la copia de datos incluye los proyectos del Sample Pack Builder · v1.8.2: MPC-Head (mpchead) y melodee.get · v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
+/* sh-core.js — base común de las apps de Sampled Head (v1.8.5: descripciones cortas · v1.8.4: descripciones de «Otras apps» al día · v1.8.3: la copia de datos incluye los proyectos del Sample Pack Builder · v1.8.2: MPC-Head (mpchead) y melodee.get · v1.8.1: SP Live Head recibe kits con secuencia (paquete) · v1.8.0: SP Live Head (splive) en «Enviar a…» y en las copias de datos · v1.5.0: menú común «☰ Menú» igual en todas las apps · v1.4.1: copias que se suman sin cambiar la versión de la base · v1.4.0: app única SampledHead para Android · v1.3.0: envío directo entre apps Android instaladas · v1.2.2: + biblioteca del Editor (shed-projects) · v1.2.1: GlitchHead)
  * Copia de este archivo en cada app (no editar allí: se edita en SH-apps/sh-core y se reparte con
  * `node sh-core/sync.js`).
  *
@@ -28,21 +28,21 @@
 (function (G) {
   'use strict';
   if (G.SH && G.SH.core) return;
-  const VERSION = '1.8.4';
+  const VERSION = '1.8.5';
   const BASE = 'https://sampledhead-dot.github.io/';
   const D = G.shDesktop || null;                 // API del envoltorio de escritorio (preload), si existe
 
   const APPS = [
-    { id: 'sampler', name: 'SampledHead App', path: 'sampledhead-app/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Pads, bancos, Looper, mid-box y Extractor' },
-    { id: 'editor', name: 'SampledHead Editor', path: 'sampledhead-editor/', takes: ['pad', 'loop', 'stem', 'phrase'], desc: 'Editar, masterizar, stems y notas' },
-    { id: 'crazyhead', name: 'CrazyHead', path: 'CrazyHead/', takes: ['loop', 'stem', 'pad', 'phrase'], desc: 'Trocear loops y generar secuencias' },
-    { id: 'fuzzhead', name: 'FuzzHead', path: 'FuzzHead/', takes: ['stem', 'loop', 'phrase', 'pad'], desc: 'Convertir bajo o guitarra en sinte' },
-    { id: 'glitchhead', name: 'GlitchHead', path: 'GlitchHead/', takes: ['loop', 'stem', 'pad', 'phrase'], desc: 'Shred · Haze · Split: efectos salvajes' },
-    { id: 'spb', name: 'Sample Pack Builder', path: 'spb-head/', takes: ['stem', 'loop'], desc: 'Packs de samples y separar sonidos' },
-    { id: 'tuner', name: 'SampledHead Tuner', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Afinador, acordes y escalas' },
-    { id: 'tonopad', name: 'TonoPad', path: 'Tono-Pad/', takes: ['stem', 'loop', 'pad', 'notes'], desc: 'Tono, escala y pads afinados' },
-    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MK2: editar, USB y Ableton Live' },
-    { id: 'mpchead', name: 'MPC-Head', path: 'mpc-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la MPC Sample: editar, Melodee y Ableton Live' }
+    { id: 'sampler', name: 'SampledHead App', path: 'sampledhead-app/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Sampler de pads' },
+    { id: 'editor', name: 'SampledHead Editor', path: 'sampledhead-editor/', takes: ['pad', 'loop', 'stem', 'phrase'], desc: 'Editor de audio' },
+    { id: 'crazyhead', name: 'CrazyHead', path: 'CrazyHead/', takes: ['loop', 'stem', 'pad', 'phrase'], desc: 'Trocea loops al azar' },
+    { id: 'fuzzhead', name: 'FuzzHead', path: 'FuzzHead/', takes: ['stem', 'loop', 'phrase', 'pad'], desc: 'Guitarra o bajo a sinte' },
+    { id: 'glitchhead', name: 'GlitchHead', path: 'GlitchHead/', takes: ['loop', 'stem', 'pad', 'phrase'], desc: 'Efectos glitch' },
+    { id: 'spb', name: 'Sample Pack Builder', path: 'spb-head/', takes: ['stem', 'loop'], desc: 'Packs de samples' },
+    { id: 'tuner', name: 'SampledHead Tuner', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Afinador y acordes' },
+    { id: 'tonopad', name: 'TonoPad', path: 'Tono-Pad/', takes: ['stem', 'loop', 'pad', 'notes'], desc: 'Tono y pads afinados' },
+    { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MKII' },
+    { id: 'mpchead', name: 'MPC-Head', path: 'mpc-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la MPC Sample' }
   ];
   APPS.forEach(a => { a.url = BASE + a.path; });
   const appById = id => APPS.find(a => a.id === id) || null;
