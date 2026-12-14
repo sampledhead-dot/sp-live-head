@@ -151,6 +151,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Historial de versiones
+- **26.12.50 (14-12-2026): SampledHead App → SP Live Head y MPC-Head** (petición del usuario: mandar el generador o el Looper con sus sonidos y su secuencia). Generador: botón nuevo «Enviar a MPC-Head» (junto a «Enviar a SP Live Head»): batería, bajo y teclas, cada uno a su banco de pads, y la secuencia a un patrón/secuencia con su tempo. Looper: «Enviar a SP Live Head» y «Enviar a MPC-Head» (`lpToHead`): los pads que suenan (cada banco del sampler a su banco, en el mismo pad), el bajo y las teclas (16 sonidos cada uno, como en el generador) y las notas del bucle (pistas en silencio fuera, duración con la suelta en bajo/teclas/Gate). Menú: «⇢ Banco a MPC-Head». SP Live Head / MPC-Head (`acceptPack`, común): en la MPC el tempo va a la secuencia (antes quedaba en 90) y se abre la pista con notas para ver la secuencia al momento.
 - **26.12.34** (08-12-2026) — **Convertir proyectos** (petición del usuario): «Exportar como proyecto de la SP-404MK2 (.zip)» y
   «Exportar como proyecto de la MPC Sample (.zip)»; abre también proyectos de la MPC Sample (.xpj). Base común ampliada (sp404.js,
   spfile.js y mpc.js compartidos con MPC-Head; `SPL.formats`, `model.fitMachine`). Prueba nueva `convert.py` (24 pruebas).

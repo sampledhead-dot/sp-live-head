@@ -1200,9 +1200,9 @@
       if (pid && M.patternById(P, pid)) M.deletePattern(P, M.patternById(P, pid));   // el patrón vacío de un proyecto nuevo se aprovecha
       if (!pid) { SPL.toast('No quedan patrones libres: los sonidos se han cargado sin la secuencia', 'warn'); }
       else {
-        var hadPats = P.patterns.some(function (x) { return x.id[0] === pid[0] && x.id !== pid; });
-        var pat = M.newPattern(P, pid, null), bpm = notesIt.bpm || 90;
-        if (!hadPats) M.setTempo(P, pid[0], bpm);
+        var hadPats = !M.PER_PATTERN && P.patterns.some(function (x) { return x.id[0] === pid[0] && x.id !== pid; });   // MPC: cada secuencia tiene su tempo
+        var pat = M.newPattern(P, pid, null), bpm = notesIt.bpm || 90, tKey = M.PER_PATTERN ? pid : pid[0];
+        if (!hadPats) M.setTempo(P, tKey, bpm);
         else if (Math.abs(M.tempoOf(P, pid[0]) - bpm) > .01) SPL.toast('El banco de patrones ' + pid[0] + ' va a ' + M.tempoOf(P, pid[0]) + ' BPM; la secuencia venía a ' + bpm + ' (en la SP el tempo es del banco)', 'warn');
         pat.beats = Math.max(1, Math.round((info.beats || 8) * 1000) / 1000);
         var cnt = 0;
@@ -1213,8 +1213,9 @@
           cnt++;
         });
         Object.keys(pat.clips).forEach(function (b) { pat.clips[b].sort(function (a, c) { return a.t - c.t; }); });
-        M.tracks(P); selectPattern(pat);
-        msg += ' · patrón ' + pid + ' con ' + cnt + ' notas a ' + M.tempoOf(P, pid[0]) + ' BPM';
+        M.tracks(P); var fk = Object.keys(pat.clips).sort()[0]; if (fk) S.trackIdx = fk;   // 26.12.43: se ve la secuencia al momento
+        selectPattern(pat);
+        msg += ' · ' + (M.PER_PATTERN ? 'secuencia ' : 'patrón ') + pid + ' con ' + cnt + ' notas a ' + M.tempoOf(P, tKey) + ' BPM';
       }
     }
     SPL.modified = true; fullRefresh();
