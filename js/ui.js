@@ -320,11 +320,19 @@
       'Cada banco o canal se separa en una pista por bus («Banco A · BUS 1»…). Como en la SP, las pistas de un bus suenan solo a través de su retorno ' +
       '(envío a 0 dB antes del fader y fader al mínimo): pon tus efectos en BUS 1 y BUS 2; para añadir la señal seca, sube el fader. ' +
       'El tipo A/B y los efectos no van en el proyecto de la SP: elige el tipo que tengas en la SP (SHIFT + PAD 16).'));
+    // pistas de BassHead (de Melodee): con el plugin VST3 BassHead y sus ajustes, o solo las notas
+    var cbPl = null;
+    if (P.plugins && P.plugins.length) {
+      var lp = el('label', 'chk'); cbPl = el('input'); cbPl.type = 'checkbox'; cbPl.checked = true; cbPl.id = 'live-plugins';
+      lp.appendChild(cbPl); lp.appendChild(el('span', null, ' ' + P.plugins.length + ' pista(s) de BassHead con el plugin BassHead (VST3) y sus ajustes de la MPC'));
+      w.appendChild(lp);
+      w.appendChild(el('p', 'hint', 'Hace falta tener instalado el VST3 de BassHead (portal de Sampled Head). Sin marcar: la pista lleva solo las notas, para que pongas tú el instrumento.'));
+    }
     function upd() { sel.disabled = !cb.checked; }
     cb.onchange = upd; upd();
     modal('Exportar a Ableton Live 12', w, [{ label: 'Cancelar' }, { label: 'Exportar', cls: 'primary', id: 'live-go', onClick: function () {
-      var oo = { buses: cb.checked, busType: sel.value };
-      try { localStorage.setItem(SPL.MACHINE.key + '.liveBuses', JSON.stringify(oo)); } catch (e) { }
+      var oo = { buses: cb.checked, busType: sel.value, noPlugins: !!(cbPl && !cbPl.checked) };
+      try { localStorage.setItem(SPL.MACHINE.key + '.liveBuses', JSON.stringify({ buses: oo.buses, busType: oo.busType })); } catch (e) { }
       doExportLive(oo);
     } }]);
   }

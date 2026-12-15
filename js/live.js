@@ -222,6 +222,46 @@
   }
 
   /* Modelo → zip de Live. Devuelve { blob, name, notes, scenes, fillers, tracks } */
+  /* ---------- BassHead (instrumento VST3 de Sampled Head) en una pista MIDI ----------
+   * El identificador del VST3 sale de los códigos del plugin (JUCE: ABCDEF01 9182FAEB + «Smhd» + «Bshd»; ver
+   * SH-apps/src/basshead/vst/CMakeLists.txt) y el estado es el texto de BassHead, el mismo que guarda Melodee.
+   * El envoltorio del dispositivo (LomId…SourceContext) se copia de uno de la plantilla de Live 12. */
+  L.BASSHEAD_UID = [-1412567295, -1853687061, 1399679076, 1114859620];
+  function hexOf(text) {
+    var b = new TextEncoder().encode(text), h = '';
+    for (var i = 0; i < b.length; i++) h += (b[i] < 16 ? '0' : '') + b[i].toString(16).toUpperCase();
+    return h.replace(/(.{80})/g, '$1\n').replace(/\n$/, '');
+  }
+  L.pluginDevice = function (doc, headerFrom, name, uid, state) {
+    var dev = ce(doc, 'PluginDevice', { Id: '0' }), stop = false;
+    kids(headerFrom).forEach(function (c) {
+      if (stop || c.tagName === 'BreakoutIsExpanded') return;
+      dev.appendChild(clone(c)); if (c.tagName === 'SourceContext') stop = true;
+    });
+    trySet(dev, 'UserName', ''); trySet(dev, 'Annotation', '');
+    var sc = sub(dev, 'SourceContext'); if (sc) kids(sc).forEach(function (c) { sc.removeChild(c); }), sc.appendChild(ce(doc, 'Value', {}));
+    var lp = sub(dev, 'LastPresetRef'); if (lp) kids(lp).forEach(function (c) { lp.removeChild(c); }), lp.appendChild(ce(doc, 'Value', {}));
+    function add(parent, tag, v) { var e = ce(doc, tag, v === undefined ? {} : { Value: String(v) }); parent.appendChild(e); return e; }
+    function uidEl(parent) { var u = add(parent, 'Uid'); uid.forEach(function (f, i) { add(u, 'Fields.' + i, f); }); }
+    function mpe(parent) { var m = add(parent, 'MpeSettings'); add(m, 'ZoneType', 0); add(m, 'FirstNoteChannel', 1); add(m, 'LastNoteChannel', 15); }
+    var info = ce(doc, 'Vst3PluginInfo', { Id: '0' });
+    add(info, 'WinPosX', 47); add(info, 'WinPosY', 72); add(info, 'NumAudioInputs', 0); add(info, 'NumAudioOutputs', 1); add(info, 'IsPlaceholderDevice', 'false');
+    var pre = ce(doc, 'Vst3Preset', { Id: '1' });
+    add(pre, 'OverwriteProtectionNumber', 3076); add(pre, 'MpeEnabled', 0); mpe(pre); add(pre, 'ParameterSettings', '');
+    add(pre, 'IsOn', 'true'); add(pre, 'PowerMacroControlIndex', -1);
+    var rg = add(pre, 'PowerMacroMappingRange'); add(rg, 'Min', 64); add(rg, 'Max', 127);
+    add(pre, 'IsFolded', 'false'); add(pre, 'StoredAllParameters', 'true');
+    add(pre, 'DeviceLomId', 0); add(pre, 'DeviceViewLomId', 0); add(pre, 'IsOnLomId', 0); add(pre, 'ParametersListWrapperLomId', 0);
+    uidEl(pre); add(pre, 'DeviceType', 1);
+    var ps = add(pre, 'ProcessorState'); ps.textContent = hexOf(state || '');
+    add(pre, 'ControllerState'); add(pre, 'Name', ''); add(pre, 'PresetRef');
+    add(info, 'Preset').appendChild(pre);
+    add(info, 'Name', name); uidEl(info); add(info, 'DeviceType', 1);
+    add(dev, 'PluginDesc').appendChild(info);
+    add(dev, 'MpeEnabled', 'false'); mpe(dev); add(dev, 'ParameterList');
+    return dev;
+  };
+
   L.exportZip = async function (P, opts) {
     opts = opts || {};
     var name = opts.name || M.cleanName(P.name || SPL.app);
@@ -295,6 +335,17 @@
       if (BUS) busSends(doc, tr, T.bus | 0);
       spec.push({ T: T, tr: tr });
     });
+    // pistas de BassHead (de Melodee): pista MIDI con el VST3 BassHead y sus ajustes; sin él (opts.noPlugins), solo las notas
+    var simplerHdr = desc(brTpl, 'OriginalSimpler');
+    (P.plugins || []).forEach(function (PL, k) {
+      var tr = clone(tDrum), dev = desc(tr, 'DrumGroupDevice'), devs = dev.parentNode;
+      devs.removeChild(dev);
+      if (!opts.noPlugins) devs.appendChild(L.pluginDevice(doc, simplerHdr, 'BassHead', L.BASSHEAD_UID, PL.state));
+      var nm = PL.name && PL.name !== 'BassHead' ? 'BassHead · ' + PL.name : 'BassHead';
+      setv(tr, 'Name/EffectiveName', nm); setv(tr, 'Name/UserName', nm); setv(tr, 'Color', [69, 4, 24, 17][k % 4]);
+      if (BUS) busSends(doc, tr, 0);
+      spec.push({ T: { kind: 'plugin', t: PL.t, name: nm, pads: [] }, tr: tr });
+    });
 
     var totalNotes = 0;
     spec.forEach(function (S, ti) {
@@ -303,7 +354,7 @@
       var sl = sub(tr, 'DeviceChain/MainSequencer/ClipSlotList');
       kids(sl).forEach(function (c) { sl.removeChild(c); });
       pat.forEach(function (p, si) {
-        var Lb = p.beats, notes = clean(L.trackNotes(P, T, p), Lb);
+        var Lb = p.beats, notes = clean(T.kind === 'plugin' ? ((p.plug && p.plug[T.t]) || []) : L.trackNotes(P, T, p), Lb);
         if (T.kind === 'chrom') {
           var pd = T.pads[0];
           if (!pd.gate && !pd.loop) {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)

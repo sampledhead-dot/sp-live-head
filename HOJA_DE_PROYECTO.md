@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.53 (15-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.55 (15-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -164,6 +164,16 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.55** (15-12-2026) — **BassHead de Melodee → Ableton Live con su plugin** (petición del usuario: «si convertimos un proyecto
+  de Melodee con el MPC Head, al pasarlo a Ableton ya lo tenemos con el plugin correcto y todos sus parámetros»). `melodee.js` lee
+  `PLGT` (pista de plug-in) y `PLUG` (ruta, estado «MCLP» + el del plug-in, nombre); las pistas de BassHead (`…/BassHead/BassHead.clap`)
+  pasan a `P.plugins` (`{t, name, plugin, state}`: el estado en texto, «basshead 1…») y sus notas a `pattern.plug[t]` (teclas tal
+  cual, 36–99 = A01–D16 de BassHead; un patrón que solo toca BassHead también se crea). En Live (`live.js`, `L.pluginDevice`): una
+  pista MIDI «BassHead · <nombre>» con un `PluginDevice` VST3 (Uid de JUCE con Smhd/Bshd: −1412567295, −1853687061, 1399679076,
+  1114859620; `ProcessorState` = el estado en hex; envoltorio LomId…SourceContext copiado del Simpler de la plantilla de Live 12;
+  lista de `Vst3Preset` como la de Ableton-Plugin-Fixer). Opción en «Exportar a Live 12»: sin marcar, la pista lleva solo las notas.
+  El proyecto de la app (.zip) guarda `plugins` y `plug`. En la app no se ven ni se editan; al volver de Live se pierden (aviso).
+  Prueba: `tests/basshead_live.py` (+ `make_mldp_basshead.py`), en las dos apps. **Sin probar en Ableton Live de verdad.**
 - **26.12.53** (15-12-2026) — Versión común (MPC-Head cambia el nombre de los proyectos de la MPC; aquí sin cambios para el usuario).
 - **26.12.52** (15-12-2026) — **Color de cada pad** (petición del usuario): se elige en el editor del pad («COLOR»), viene de los
   proyectos de Melodee y de la MPC, se guarda en el `.splive` y va a Ableton (color de la cadena del Drum Rack, el más parecido de la

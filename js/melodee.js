@@ -15,7 +15,10 @@
  *   EVNT  patrón p (128 por pista, A–H × 16) de la pista t: largo en pulsos y notas (pulso, duración, tecla, velocidad,
  *         probabilidad, banderas: 8 = silenciada); ELEN duraciones largas; PTCH semitonos por nota (16 Levels Tune);
  *         SLCE corte por nota (Chop: corte + 1); los cortes están en el WAV (bloque «atem», JSON, como la MPC)
- *   TIME  compás (índice de una tabla), «BPM por patrón» y tempos; TIM2 el tempo de cada patrón; PSIG su compás */
+ *   TIME  compás (índice de una tabla), «BPM por patrón» y tempos; TIM2 el tempo de cada patrón; PSIG su compás
+ *   PLGT  pista t de plug-in (u8 pista, u8 entrada); PLUG entrada e: ruta del plug-in en la tarjeta, su estado (u32 + bytes; el
+ *         de un CLAP empieza por «MCLP»), id, nombre, transporte y último preset. BassHead (instrumento de Sampled Head) pasa
+ *         a Live como su VST3 con el mismo estado; los demás plug-ins, aviso. */
 (function () {
   'use strict';
   var M = SPL.model;
@@ -47,7 +50,7 @@
   /* ---------- el archivo → datos ---------- */
   X.parse = function (u8) {
     if (!X.is(u8)) throw new Error('No es un proyecto de Melodee (falta «MELODEE1»).');
-    var out = { name: '', tempo: 120, swing: 50, sig: 3, seqTempo: false, patTempo: {}, patSig: {}, tracks: {}, samples: {}, sections: {} };
+    var out = { name: '', tempo: 120, swing: 50, sig: 3, seqTempo: false, patTempo: {}, patSig: {}, tracks: {}, samples: {}, sections: {}, plugins: {} };
     var fileTicks = 96;
     var ticks = function (v) { return Math.round(v * PPQ / fileTicks); };
     var trk = function (t) { return out.tracks[t] || (out.tracks[t] = { t: t, engine: 0, name: '', pads: {}, pats: {} }); };
@@ -132,6 +135,18 @@
         case 'TIM2':
           c = r.u8(); for (k = 0; k < c && r.ok; k++) { v = r.u16(); if (v) out.patTempo[k] = SPL.clamp(v, 300, 3000) / 10; else delete out.patTempo[k]; }
           break;
+        case 'PLGT':                                                          // pista de plug-in: TRAK decía «ninguno»
+          t = r.u8(); k = r.u8(); if (t >= 16 || !r.ok) break;
+          T = trk(t); T.engine = 8; T.plugin = k;
+          break;
+        case 'PLUG':
+          k = r.u8(); n = r.u16();
+          var pth = r.b.subarray(r.p, Math.min(r.end, r.p + n)); r.skip(n);
+          c = r.u32(); var st = r.b.slice(r.p, Math.min(r.end, r.p + c)); r.skip(c);
+          var pl = { path: new TextDecoder('utf-8').decode(pth), state: st, name: '' };
+          if (!r.done()) { r.u32(); pl.name = r.text(); }
+          if (r.ok) out.plugins[k] = pl;
+          break;
         case 'PSIG':
           c = r.u8(); for (k = 0; k < c && r.ok; k++) { v = r.u8(); if (v) out.patSig[k] = v - 1; }
           break;
@@ -159,6 +174,17 @@
     return [];
   };
 
+  /* ---------- plug-ins ---------- */
+  // ¿Es BassHead? (Melodee/Plugins/BassHead/BassHead.clap, o su nombre)
+  X.isBassHead = function (pl) { return !!pl && (/(^|\/)basshead(\.clap)?($|\/)/i.test(String(pl.path || '')) || /^basshead$/i.test(String(pl.name || ''))); };
+  // estado guardado por Melodee («MCLP» + el del plug-in) → el texto de BassHead («basshead 1…»)
+  X.pluginState = function (u8) {
+    if (!u8 || !u8.length) return '';
+    var b = u8.length >= 4 && String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) === 'MCLP' ? u8.subarray(4) : u8;
+    var t = new TextDecoder('utf-8').decode(b).replace(/\0[\s\S]*$/, '');
+    return /^basshead /.test(t) ? t : '';
+  };
+
   /* ---------- la ruta de una muestra ---------- */
   // «/media/MPC SAMPLE/Melodee/Projects/x Samples/a.wav» → «Melodee/Projects/x Samples/a.wav» (desde la raíz de la tarjeta)
   X.cardPath = function (p) {
@@ -176,16 +202,18 @@
     P.melodee = { file: (src.name || D.name) + '.mldp', tracks: [] };
 
     // pistas de kit con sonidos o notas; las demás, aviso
-    var kits = [], other = [];
+    var kits = [], other = [], bass = [];
     Object.keys(D.tracks).map(Number).sort(function (a, b) { return a - b; }).forEach(function (t) {
       var T = D.tracks[t];
       var sounds = Object.keys(T.pads).some(function (n) { var x = T.pads[n]; return x.sample != null && x.sample !== 0xffff && D.samples[x.sample]; });
       var notes = Object.keys(T.pats).some(function (p) { return T.pats[p].events.length; });
+      var plug = T.engine === 8 ? D.plugins[T.plugin] : null;
       if (T.engine === 6) { if (sounds || notes) kits.push(T); }
-      else if (T.engine && (notes || T.engine !== 7)) other.push((T.name || ('Pista ' + (t + 1))) + ' (' + (ENGINES[T.engine] || ('motor ' + T.engine)) + ')');
+      else if (plug && X.isBassHead(plug)) { T.plug = plug; bass.push(T); }
+      else if (T.engine && (notes || T.engine !== 7)) other.push((T.name || ('Pista ' + (t + 1))) + ' (' + (plug ? (plug.name || String(plug.path).split('/').pop()) : (ENGINES[T.engine] || ('motor ' + T.engine))) + ')');
     });
-    if (other.length) P.warnings.push('Pistas de Melodee que la app no carga (solo pistas de kit): ' + other.join(', ') + '.');
-    if (!kits.length) P.warnings.push('El proyecto no tiene pistas de kit con sonidos o notas.');
+    if (other.length) P.warnings.push('Pistas de Melodee que la app no carga (solo pistas de kit y de BassHead): ' + other.join(', ') + '.');
+    if (!kits.length && !bass.length) P.warnings.push('El proyecto no tiene pistas de kit con sonidos o notas.');
 
     // bancos: cada pista de kit ocupa los bancos que usa; con una sola pista, los mismos nombres
     var many = kits.length > 1, next = 0, appBank = {}, lost = 0;
@@ -297,6 +325,21 @@
         }
       }
     }
+    // pistas de BassHead: sus notas tal cual (36–99 = A01–D16 de sus bancos), aparte de los pads; en Live, su VST3 con su estado
+    P.plugins = bass.map(function (T) { return { t: T.t, name: T.name || 'BassHead', plugin: 'BassHead', state: X.pluginState(T.plug.state) }; });
+    bass.forEach(function (T) {
+      Object.keys(T.pats).map(Number).sort(function (a, b) { return a - b; }).forEach(function (p) {
+        if (p >= M.BANKS.length * 16) return;
+        var src0 = T.pats[p], sg = sigOf(p), pid = M.padLabel(M.BANKS[p >> 4], p & 15);
+        var list = src0.events.filter(function (e) { return !(e.flags & 8); }).map(function (e) { return { t: (e.tick % src0.len) / PPQ, d: e.len / PPQ, v: e.vel, k: e.key }; });
+        if (!list.length) return;
+        var pat = pats[pid] || (pats[pid] = { id: pid, bpm: Math.round(SPL.clamp(bpmOf(p), 20, 300) * 100) / 100, tsNum: sg[0], tsDen: sg[1], beats: 0, clips: {} });
+        pat.beats = Math.max(pat.beats, src0.len / PPQ);
+        (pat.plug = pat.plug || {})[T.t] = list.sort(function (a, b) { return a.t - b.t || a.k - b.k; });
+      });
+    });
+    if (bass.length) P.warnings.push(bass.length + ' pista(s) de BassHead: en Ableton Live van con el plugin BassHead (VST3) y sus ajustes de la MPC; en la app no se ven ni se editan.');
+
     // pads tocados con tono por nota (16 Levels Tune): pad cromático con sus notas en su pista
     Object.keys(pats).forEach(function (pid) {
       var pat = pats[pid];

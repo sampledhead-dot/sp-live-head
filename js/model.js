@@ -4,7 +4,8 @@
  *  Pad = { id:'A13', bank:'A', index:12, name, wav:'A13_nombre.wav', data:Uint8Array (WAV 16 bit), sr, ch, frames,
  *          start, end, loopTop (fotogramas; end exclusivo), gate, loop (interruptores de la SP: ninguno = ONE SHOT, por defecto), reverse, level 0–127, pan −50…50,
  *          pitch −12…12, fine −100…100, mute 0–10 (grupo de silencio), chromatic (se toca en una pista cromática) }
- *  Pattern = { id:'A02', bpm, tsNum, tsDen, beats, clips:{ claveDePista: [{t,d,v,k}] } }
+ *  Pattern = { id:'A02', bpm, tsNum, tsDen, beats, clips:{ claveDePista: [{t,d,v,k}] }, plug?:{ pistaDeMelodee: [{t,d,v,k}] } }
+ *  P.plugins = [{ t, name, plugin:'BassHead', state }]: pistas de BassHead de un proyecto de Melodee (van a Live con su VST3)
  *  Track (derivada) = { idx:'A' (banco, Drum Rack) | 'B01' (pad cromático), kind:'drum'|'chrom', bank, padId, name, css }
  *  Notas: en pistas de banco k = nota del pad (36–51, pad 13 = 36); en pistas cromáticas k = 60 + semitonos.
  */
@@ -569,7 +570,8 @@
       app: SPL.app, machine: SPL.MACHINE.id, format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
       warnings: P.warnings || [],
       pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
-      patterns: P.patterns.map(function (p) { return { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; }),
+      patterns: P.patterns.map(function (p) { var o = { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; if (p.plug) o.plug = p.plug; return o; }),
+      plugins: P.plugins && P.plugins.length ? P.plugins : undefined,
       groupOpts: P.groupOpts || {},
       tempo: M.ensureTempo(P), bankLabels: P.bankLabels || undefined, mpc: P.mpc || undefined
     };
@@ -597,7 +599,8 @@
       var f = zip.file('samples/' + q.wav);
       if (f) pad.data = await f.async('uint8array'); else { pad.bufErr = 'Falta ' + q.wav; P.warnings.push('Falta la muestra ' + q.wav + ' del pad ' + q.id); }
     }
-    (j.patterns || []).forEach(function (q) { P.patterns.push({ id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }); });
+    (j.patterns || []).forEach(function (q) { var o = { id: q.id, bpm: q.bpm, tsNum: q.tsNum, tsDen: q.tsDen, beats: q.beats, clips: q.clips || {} }; if (q.plug) o.plug = q.plug; P.patterns.push(o); });
+    if (j.plugins) P.plugins = j.plugins;   // pistas de BassHead (de Melodee): sus notas van en pattern.plug
     P.groupOpts = j.groupOpts || {};
     // Hasta la 26.12.19 las teclas de CHROMATIC leídas de la SP salían 4 semitonos altas (b3 − 137 en vez de b3 − 141)
     (function () {
