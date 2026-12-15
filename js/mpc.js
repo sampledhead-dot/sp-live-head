@@ -64,12 +64,38 @@
      src = { name, xpj: Uint8Array, getSample: async (rutaEnProjectData) → Uint8Array | null, where } */
   function base(p) { return String(p || '').replace(/\\/g, '/').split('/').pop(); }
   function lower(p) { return String(p || '').toLowerCase(); }
+  /* Proyecto de Melodee: «<nombre>.mldp» y sus muestras (en la tarjeta: «Melodee/Projects/<nombre> Samples/», o donde diga
+     la ruta de cada muestra). files = [{ path (relativa a la carpeta del .mldp), get }]; se busca por ruta desde la tarjeta,
+     por «<nombre> Samples/<archivo>» y por el nombre del archivo. */
+  function melodeeSource(stem, where, mldp, files) {
+    var byRel = {}, byName = {}, inSamples = {}, sdir = lower(stem + ' Samples/');
+    files.forEach(function (f) {
+      var l = lower(f.path.replace(/\\/g, '/')), b = lower(base(l));
+      byRel[l] = f; if (l.indexOf(sdir) >= 0) inSamples[b] = f; if (!byName[b]) byName[b] = f;
+    });
+    return {
+      name: stem, where: where, mldp: mldp,
+      getSample: async function (cardPath) {
+        var l = lower(String(cardPath).replace(/\\/g, '/')), b = lower(base(l)), f = null;
+        Object.keys(byRel).some(function (k) { if (l === k || (l.length > k.length && l.slice(-k.length - 1) === '/' + k)) { f = byRel[k]; return true; } return false; });
+        f = f || inSamples[b] || byName[b];
+        return f ? await f.get() : null;
+      }
+    };
+  }
+  X.melodeeSource = melodeeSource;
   X.sourceFromZip = function (zip) {
     var names = Object.keys(zip.files).filter(function (n) { return !zip.files[n].dir; });
     var xpjs = names.filter(function (n) { return /\.xpj$/i.test(n) && !/\/\._/.test('/' + n); });
     if (!xpjs.length) {
-      if (names.some(function (n) { return /\.mldp$/i.test(n); })) return { melodee: names.filter(function (n) { return /\.mldp$/i.test(n); })[0] };
-      return null;
+      var mls = names.filter(function (n) { return /\.mldp$/i.test(n) && !/\/\._/.test('/' + n) && !/^__MACOSX\//.test(n); });
+      if (!mls.length) return null;
+      var ml = mls.sort(function (a, b) { return a.split('/').length - b.split('/').length; })[0];
+      var mstem = base(ml).replace(/\.mldp$/i, ''), mdir = ml.slice(0, ml.length - base(ml).length);
+      var real = names.filter(function (n) { return !/^__MACOSX\//.test(n) && !/\/\._/.test('/' + n); });
+      return melodeeSource(mstem, 'zip', function () { return zip.file(ml).async('uint8array'); }, real.map(function (n) {
+        return { path: n.slice(n.indexOf(mdir) === 0 ? mdir.length : 0), get: function () { return zip.file(n).async('uint8array'); } };
+      }));
     }
     var xp = xpjs.sort(function (a, b) { return a.split('/').length - b.split('/').length; })[0];
     var stem = base(xp).replace(/\.xpj$/i, ''), dir = xp.slice(0, xp.length - base(xp).length);
@@ -90,8 +116,12 @@
     var path = function (f) { return f.webkitRelativePath || f._path || f.name || ''; };
     var xpjs = items.filter(function (f) { return /\.xpj$/i.test(f.name || ''); });
     if (!xpjs.length) {
-      var ml = items.filter(function (f) { return /\.mldp$/i.test(f.name || ''); })[0];
-      return ml ? { melodee: ml.name } : null;
+      var ml = items.filter(function (f) { return /\.mldp$/i.test(f.name || '') && !/^\._/.test(f.name || ''); })[0];
+      if (!ml) return null;
+      var mp = path(ml), mdir = mp.slice(0, mp.length - (ml.name || '').length);
+      return melodeeSource(ml.name.replace(/\.mldp$/i, ''), 'carpeta', async function () { return new Uint8Array(await ml.arrayBuffer()); }, items.map(function (f) {
+        var fp = path(f); return { path: fp.indexOf(mdir) === 0 ? fp.slice(mdir.length) : fp, get: async function () { return new Uint8Array(await f.arrayBuffer()); } };
+      }));
     }
     var xf = xpjs.sort(function (a, b) { return path(a).split('/').length - path(b).split('/').length; })[0];
     var stem = xf.name.replace(/\.xpj$/i, ''), byName = {}, inData = {};
@@ -163,7 +193,7 @@
   /* ---------- el proyecto ---------- */
   X.decode = async function (src, opts) {
     opts = opts || {};
-    if (src.melodee) throw new Error('Es un proyecto de Melodee (.mldp): MPC-Head aún no lee este formato. Manda uno de prueba para añadirlo; mientras tanto, en Melodee guárdalo también como proyecto de MPC (.xpj) si puedes, o abre el .xpj original.');
+    if (src.mldp) return await SPL.melodee.decode(src, opts);
     SPL.step('MPC: leyendo ' + (src.name || 'proyecto') + '.xpj');
     var doc = await X.readDoc(await src.xpj()), d = doc.data;
     var tracks = d.tracks || [];
@@ -455,7 +485,7 @@
 
   /* Formato «mpc» para las dos apps (MPC-Head y SP Live Head) */
   SPL.formats.mpc = {
-    label: 'MPC Sample', single: /\.xpj$/i,
+    label: 'MPC Sample', single: /\.(xpj|mldp)$/i,
     fromZip: async function (zip, name) {
       var src = X.sourceFromZip(zip); if (!src) return null;
       SPL.step('Proyecto de la MPC Sample');

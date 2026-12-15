@@ -200,6 +200,7 @@
       var ts = P.patterns.map(function (pt) { return pt.tsNum + '/' + pt.tsDen; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (ts.length > 1) W.push('En la ' + MCH.name + ' todas las secuencias tienen el mismo compás; este proyecto tiene varios (' + ts.join(', ') + '): se conservan, pero al cambiar el compás en la app cambia en todas.');
     }
+    P.warnings = W.filter(function (w, i) { return W.indexOf(w) === i; });   // dos llamadas no repiten avisos
     return P;
   };
 

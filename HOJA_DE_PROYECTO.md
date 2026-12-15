@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.34 (08-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.51 (15-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -18,7 +18,7 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 ## Arquitectura
 **Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
 (`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js,
-sp404.js, spfile.js, mpc.js`,
+sp404.js, spfile.js, mpc.js, melodee.js`,
 `css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
 (`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
 grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
@@ -150,7 +150,22 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `TransposeFine` en Live: ±50 cents (la SP llega a ±100: se recorta al exportar).
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
+## Pendiente para la próxima versión (decidido por el usuario, 12-12-2026)
+- **Exportar a Ableton Move** (petición del usuario, 12-12-2026; en SP Live Head y en MPC-Head, código común en sp-live-head):
+set `.ablbundle` (zip: `Samples/` → `Song.abl` → `BundleInfo.json`) reutilizando lo aprendido y **ya validado en un Move real** con
+CrazyHead (`exportMove`, plantilla `MOVE_TPL` 1.8.6; ver `CrazyHead_Move_set.md` y `CrazyHead_1.8_tono_stems.md`) y SampledHead App
+(`moveBundle`). Reglas sabidas: máx. 4 pistas; Drum Rack de 16 celdas (`drumCell`, notas desde 36 = `receivingNote`); clip en
+`clipSlots[escena]` con `isPlaying: true` (sin él no arranca), tiempos en negras; **nunca dos notas del mismo tono que se toquen**
+(hueco ≥ 0,0005; Move rechaza el set); `offVelocity` 0; colores de los sets reales; `Voice_Transpose` (semitonos), `Voice_Detune`
+en semitonos ±0,5 (fino/100); pan ±50 (sin confirmar); volumen en dB; sin parámetro de reverse (hornear el WAV al revés); sin tono por
+nota (celda extra con otro `Voice_Transpose`); WAV mono/estéreo 16 bit 48 kHz. Por decidir al hacerlo: qué 4 bancos/canales van a las
+4 pistas (elegir en una ventana), patrones/secuencias → escenas, pads cromáticos (celdas afinadas), GATE/ONE SHOT/LOOP en `drumCell`,
+un solo tempo por set (avisar si los patrones tienen otro).
+- Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
+
 ## Historial de versiones
+- **26.12.51** (15-12-2026) — **Abre proyectos de Melodee (.mldp)** de la MPC Sample (petición del usuario): el .mldp con su carpeta
+  «<nombre> Samples» o su zip; se convierten como los de la MPC (lector común `js/melodee.js`, formato en la hoja de MPC-Head).
 - **26.12.50 (14-12-2026): SampledHead App → SP Live Head y MPC-Head** (petición del usuario: mandar el generador o el Looper con sus sonidos y su secuencia). Generador: botón nuevo «Enviar a MPC-Head» (junto a «Enviar a SP Live Head»): batería, bajo y teclas, cada uno a su banco de pads, y la secuencia a un patrón/secuencia con su tempo. Looper: «Enviar a SP Live Head» y «Enviar a MPC-Head» (`lpToHead`): los pads que suenan (cada banco del sampler a su banco, en el mismo pad), el bajo y las teclas (16 sonidos cada uno, como en el generador) y las notas del bucle (pistas en silencio fuera, duración con la suelta en bajo/teclas/Gate). Menú: «⇢ Banco a MPC-Head». SP Live Head / MPC-Head (`acceptPack`, común): en la MPC el tempo va a la secuencia (antes quedaba en 90) y se abre la pista con notas para ver la secuencia al momento.
 - **26.12.34** (08-12-2026) — **Convertir proyectos** (petición del usuario): «Exportar como proyecto de la SP-404MK2 (.zip)» y
   «Exportar como proyecto de la MPC Sample (.zip)»; abre también proyectos de la MPC Sample (.xpj). Base común ampliada (sp404.js,
