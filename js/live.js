@@ -11,6 +11,23 @@
   var L = SPL.live = {};
   var kids = A.kids, sub = A.sub, setv = A.setVal, fmt = A.fmt, val = A.val;
   var COLORS = [10, 9, 6, 14, 25, 3];
+  // Paleta de colores de Live (índice 0–69, la de los clips, pistas y cadenas): el color de un pad va al más parecido
+  var PALETTE = ['FF94A6', 'FFA529', 'CC9927', 'F7F47C', 'BFFB00', '1AFF2F', '25FFA8', '5CFFE8', '8BC5FF', '5480E4', '92A7FF', 'D86CE4', 'E553A0', 'FFFFFF',
+    'FF3636', 'F66C03', '99724B', 'FFF034', '87FF67', '3DC300', '00BFAF', '19E9FF', '10A4EE', '007DC0', '886CE4', 'B677C6', 'FF39D4', 'D0D0D0',
+    'E2675A', 'FFA374', 'D3AD71', 'EDFFAE', 'D2E498', 'BAD074', '9BC48D', 'D4FDE1', 'CDF1F8', 'B9C1E3', 'CDBBE4', 'AE98E5', 'E5DCE1', 'A9A9A9',
+    'C6928B', 'B78256', '99836A', 'BFBA69', 'A6BE00', '7DB04D', '88C2BA', '9BB3C4', '85A5C2', '8393CC', 'A595B5', 'BF9FBE', 'BC7196', '7B7B7B',
+    'AF3333', 'A95131', '724F41', 'DBC300', '85961F', '539F31', '0A9C8E', '236384', '1A2F96', '2F52A2', '624BAD', 'A34BAD', 'CC2E6E', '3C3C3C'].map(function (h) { return parseInt(h, 16); });
+  L.PALETTE = PALETTE;
+  L.liveColor = function (rgb) {
+    var r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255, best = 0, bd = Infinity;
+    PALETTE.forEach(function (c, i) {
+      var dr = r - ((c >> 16) & 255), dg = g - ((c >> 8) & 255), db = b - (c & 255), rm = (r + ((c >> 16) & 255)) / 2;
+      var d = (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db;      // distancia «redmean»
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  };
+  function hasColor(p) { return p && p.color != null && p.color >= 0; }
 
   function desc(el, tag) { return el.getElementsByTagName(tag)[0] || null; }
   function setIn(el, tag, path, v) { var d = desc(el, tag); if (!d) throw new Error('Falta «' + tag + '» en la plantilla'); return setv(d, path, v); }
@@ -229,6 +246,8 @@
     var BUS = !!opts.buses, LT = M.liveTracks(P, { buses: BUS });
     LT.forEach(function (T, ti) {
       var color = COLORS[ti % COLORS.length], tr, nm;
+      // una pista cuyos pads tienen todos el mismo color toma ese color (y sus clips también)
+      if (T.pads.length && T.pads.every(function (p) { return hasColor(p) && p.color === T.pads[0].color; })) color = L.liveColor(T.pads[0].color);
       if (T.kind === 'drum') {
         tr = clone(tDrum);
         var dev = desc(tr, 'DrumGroupDevice'), brs = sub(dev, 'Branches');
@@ -252,13 +271,16 @@
             setv(sim, 'VolumeAndPan/Envelope/ReleaseTime/Manual', '50.0000038');
           }
           setEnv(sim, p);
-          setv(br, 'Color', color);
+          setv(br, 'Color', hasColor(p) ? L.liveColor(p.color) : color);   // color del pad (Melodee, MPC o la app) → color de la cadena
+          if (hasColor(p)) trySet(br, 'Name/Annotation', 'Color ' + M.colorHex(p.color));   // el color exacto, para volver a la app
           brs.appendChild(br);
         });
         nm = T.name;
       } else {
         var p = T.pads[0];
+        if (hasColor(p)) color = L.liveColor(p.color);
         tr = clone(tSamp);
+        if (hasColor(p)) trySet(tr, 'Name/Annotation', 'Color ' + M.colorHex(p.color));
         var ms = desc(tr, 'MultiSampler');
         var part = setSample(ms, p);
         setv(part, 'Name', p.wav.replace(/\.wav$/i, ''));
@@ -387,7 +409,21 @@
         var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
         if (pad.loop && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);
       }
-      if (op.branch) { var ch = Number(val(op.branch, 'BranchInfo/ChokeGroup')); if (ch > 0 && ch <= 10) pad.mute = ch; }
+      if (op.branch) {
+        var ch = Number(val(op.branch, 'BranchInfo/ChokeGroup')); if (ch > 0 && ch <= 10) pad.mute = ch;
+        // color: el exacto de la nota de la cadena («Color #rrggbb») o el de la cadena si no es el de su pista ni uno de los que la app pone sola
+        var an = /#([0-9a-f]{6})/i.exec(val(op.branch, 'Name/Annotation') || '');
+        var bc = an ? -1 : Number(val(op.branch, 'Color')), tn = op.branch;
+        if (an) pad.color = parseInt(an[1], 16);
+        while (tn && !/Track$/.test(tn.nodeName)) tn = tn.parentNode;
+        var tc = tn ? Number(val(tn, 'Color')) : NaN;
+        if (bc >= 0 && bc < PALETTE.length && (bc !== tc || COLORS.indexOf(bc) < 0)) pad.color = PALETTE[bc];
+      } else if (op.chromNode) {
+        var tn2 = op.chromNode; while (tn2 && !/Track$/.test(tn2.nodeName)) tn2 = tn2.parentNode;
+        var tc2 = tn2 ? Number(val(tn2, 'Color')) : NaN, an2 = tn2 && /#([0-9a-f]{6})/i.exec(val(tn2, 'Name/Annotation') || '');
+        if (an2) pad.color = parseInt(an2[1], 16);
+        else if (tc2 >= 0 && tc2 < PALETTE.length && COLORS.indexOf(tc2) < 0) pad.color = PALETTE[tc2];
+      }
       pad.wav = op.id + '_' + M.cleanName(pad.name) + '.wav';
     }
     O.patterns.forEach(function (op) {

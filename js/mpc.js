@@ -310,6 +310,14 @@
     return P;
   };
 
+  /* Color del pad: program.programPads (como las MPC: «Universal» = todos el mismo; «PadsFollowTrackColour» = el de la pista;
+     si no, pads.valueN = 0xRRGGBB; 0 = sin color). Fuente: ellic-core (MIT), shell/mpc_project.cpp pad_colours_of(). */
+  function padColorOf(prog, n) {
+    var pp = prog && prog.programPads; if (!pp || typeof pp !== 'object') return null;
+    if (flag(pp.PadsFollowTrackColour, 'value0', false)) return null;
+    var v = flag(pp.Universal, 'value0', false) ? pp.universalPad : (pp.pads ? pp.pads['value' + n] : undefined);
+    v = Number(v); return v > 0 ? (v & 0xFFFFFF) : null;
+  }
   async function readPad(P, K, pi, id, src, missing, decodeErr) {
     var inst = K.insts[pi], sl = soundingLayer(inst), layer = sl.layer, slice = layer.sliceInfo || {};
     var syn = inst.synthSection || {}, amp = syn.ampEnvelope || {}, mix = inst.mixable || {};
@@ -339,6 +347,7 @@
     var A = val0(amp.Attack, 0), D = val0(amp.Decay, 0), Sus = val0(amp.Sustain, 1), R = val0(amp.Release, 0);
     pad.attack = SPL.clamp(Math.round(A * 127), 0, 127); pad.release = SPL.clamp(Math.round(R * 127), 0, 127); pad.hold = 100;
     pad.mpcEnv = { attack: A, decay: D, sustain: Sus, release: R, decayFromEnd: flag(amp.DecayFromEnd, 'value0', true) };
+    var pc = padColorOf(K.prog, pi); if (pc != null) pad.color = pc;
     pad.mpc = { track: K.ti, inst: pi, layer: sl.index, file: file };
     pad.vinyl = true;
     if (K.type === 1) K.kgRoot = num(layer, 'rootNote', 61) - 1;

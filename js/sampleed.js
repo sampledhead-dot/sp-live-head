@@ -209,6 +209,17 @@
     M.BUS_NAMES.forEach(function (n, i) { var o = el('option', null, n); o.value = i; if (M.busOf(pad) === i) o.selected = true; bs.appendChild(o); });
     bs.onchange = function () { pad.bus = Number(bs.value); h.changed(pad, 'bus'); };
     if (FEAT.bus !== false) grid.appendChild(row('BUS FX', bs));
+    // color del pad (Melodee y la MPC lo guardan; va a Ableton como color de la cadena del Drum Rack)
+    var cw = el('div', 'ed-color'), ci = el('input'); ci.type = 'color'; ci.value = M.colorHex(pad.color) || '#2ac2ff'; ci.title = 'Elegir color';
+    var setColor = function (c) { pad.color = c; h.changed(pad, 'color'); E.render(box, P, pad, h); };
+    ci.onchange = function () { setColor(M.colorFromHex(ci.value)); };
+    cw.appendChild(ci);
+    ['FF3636', 'FFA529', 'FFC145', '5FD97A', '2AC2FF', '6F8CFF', 'B677C6', 'F06FD8'].forEach(function (hx) {
+      var c = parseInt(hx, 16), b = el('button', 'sw' + (pad.color === c ? ' on' : '')); b.style.background = '#' + hx; b.title = '#' + hx;
+      b.onclick = function () { setColor(c); }; cw.appendChild(b);
+    });
+    var nc = el('button', 'small', 'Sin color'); nc.disabled = pad.color == null; nc.onclick = function () { setColor(null); }; cw.appendChild(nc);
+    grid.appendChild(row('COLOR', cw));
     // ENVELOPE como en la SP (SHIFT + PITCH/SPEED; manual v5.50 p. 161): ATTACK y RELEASE 0–127 (127 = 3 s), HOLD 1–100 %
     var secs = function (x) { return x ? (x / 127 * SPL.model.ENV_SEC).toFixed(2).replace('.', ',') + ' s' : '0'; };
     var envRows = [

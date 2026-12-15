@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.51 (15-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.52 (15-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -164,6 +164,9 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.52** (15-12-2026) — **Color de cada pad** (petición del usuario): se elige en el editor del pad («COLOR»), viene de los
+  proyectos de Melodee y de la MPC, se guarda en el `.splive` y va a Ableton (color de la cadena del Drum Rack, el más parecido de la
+  paleta de Live; el exacto en su nota, para volver). La SP no tiene colores de pad: no se envían a la SP.
 - **26.12.51** (15-12-2026) — **Abre proyectos de Melodee (.mldp)** de la MPC Sample (petición del usuario): el .mldp con su carpeta
   «<nombre> Samples» o su zip; se convierten como los de la MPC (lector común `js/melodee.js`, formato en la hoja de MPC-Head).
 - **26.12.50 (14-12-2026): SampledHead App → SP Live Head y MPC-Head** (petición del usuario: mandar el generador o el Looper con sus sonidos y su secuencia). Generador: botón nuevo «Enviar a MPC-Head» (junto a «Enviar a SP Live Head»): batería, bajo y teclas, cada uno a su banco de pads, y la secuencia a un patrón/secuencia con su tempo. Looper: «Enviar a SP Live Head» y «Enviar a MPC-Head» (`lpToHead`): los pads que suenan (cada banco del sampler a su banco, en el mismo pad), el bajo y las teclas (16 sonidos cada uno, como en el generador) y las notas del bucle (pistas en silencio fuera, duración con la suelta en bajo/teclas/Gate). Menú: «⇢ Banco a MPC-Head». SP Live Head / MPC-Head (`acceptPack`, común): en la MPC el tempo va a la secuencia (antes quedaba en 90) y se abre la pista con notas para ver la secuencia al momento.

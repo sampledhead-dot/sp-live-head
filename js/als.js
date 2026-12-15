@@ -47,12 +47,14 @@
 
   // ---------- correspondencia pad SP ⇄ nota de Live ----------
   // nota = 36 + 4*(3 - fila) + columna ; el pad 13 (índice 12) es la nota 36 (C1)
+  // (la de la máquina: en la MPC el pad 1 es la nota 36; antes se usaba siempre la de la SP y en MPC-Head los pads volvían de Live a otro sitio)
   A.padIndexFromNote = function (n) {
+    if (SPL.model && SPL.model.padIndexFromNote) return SPL.model.padIndexFromNote(n);
     var x = n - 36;
     if (x < 0 || x > 15) return -1;
     return (3 - Math.floor(x / 4)) * 4 + (x % 4);
   };
-  A.noteFromPadIndex = function (i) { return 36 + 4 * (3 - Math.floor(i / 4)) + (i % 4); };
+  A.noteFromPadIndex = function (i) { return SPL.model && SPL.model.padNote ? SPL.model.padNote(i) : 36 + 4 * (3 - Math.floor(i / 4)) + (i % 4); };
 
   // compás: id = 99·log2(den) + (num − 1)  (201 = 4/4, 200 = 3/4)
   function tsFromId(id) {

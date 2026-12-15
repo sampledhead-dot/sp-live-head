@@ -70,6 +70,12 @@ button.tool.on { border-color: var(--accent); color: var(--accent); }
 .pad { position: relative; aspect-ratio: 1.1; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 5px 6px; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; user-select: none; touch-action: none; }
 .pad:hover { border-color: #5a4a3a; }
 .pad.over { border-color: var(--accent2); box-shadow: 0 0 0 2px var(--accent2) inset; }
+.pad.colored { border-color: var(--pc); box-shadow: inset 0 4px 0 var(--pc); background: linear-gradient(to bottom, color-mix(in srgb, var(--pc) 22%, var(--panel2)), var(--panel2) 70%); }
+.pad.colored.sel { box-shadow: inset 0 4px 0 var(--pc), 0 0 0 2px var(--accent); }
+.ed-color { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ed-color input[type=color] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.ed-color .sw { width: 24px; height: 24px; min-width: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--line); }
+.ed-color .sw.on { box-shadow: 0 0 0 2px var(--accent); }
 .pad.empty { opacity: .45; background: transparent; border-style: dashed; }
 .pad.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .pad.bad { border-color: var(--danger); }

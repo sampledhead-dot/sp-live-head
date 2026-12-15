@@ -498,6 +498,7 @@
         t.appendChild(el('span', 'pm' + (pad.loop ? ' lp' : pad.gate ? ' gt' : ''), modeLetter(pad)));
         if (pad.chromatic) t.appendChild(el('span', 'pc', 'cromático'));
         if (pad.bufErr) t.classList.add('bad');
+        if (pad.color != null && pad.color >= 0) { t.classList.add('colored'); t.style.setProperty('--pc', M.colorHex(pad.color)); }
         if (S.pat && padHasNotes(pad, S.pat)) t.appendChild(el('span', 'pdot'));
       }
       var src = S.padMode !== 'pads' ? P.padById[S.modeSrc] : null;

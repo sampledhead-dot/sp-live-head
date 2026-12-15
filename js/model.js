@@ -43,6 +43,9 @@
   M.levelGain = function (lv) { var d = M.levelDb(lv); return isFinite(d) ? Math.pow(10, d / 20) : 0; };
   M.beatsPerBar = function (p) { return p.tsNum * 4 / p.tsDen; };
   M.cmpId = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
+  /* Color propio del pad (0xRRGGBB, como Melodee y la MPC; sin él, el de siempre). */
+  M.colorHex = function (c) { return c == null || c === '' || !(c >= 0) ? '' : '#' + ('00000' + (Number(c) & 0xFFFFFF).toString(16)).slice(-6); };
+  M.colorFromHex = function (h) { var m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); return m ? parseInt(m[1], 16) : null; };
   M.cleanName = function (s) { s = String(s || '').replace(/[\\\/:*?"<>|]+/g, '_').replace(/^[ ._]+|[ ._]+$/g, ''); return s.slice(0, 40) || 'sin_nombre'; };
 
   M.newProject = function (name) {
@@ -560,7 +563,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw', 'color'];
   M.toJSON = function (P) {
     return {
       app: SPL.app, machine: SPL.MACHINE.id, format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',

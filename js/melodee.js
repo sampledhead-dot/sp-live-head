@@ -10,6 +10,7 @@
  *   TRAK  pista t (16): motor (6 = sampler/kit, 7 MIDI, 8 plugin, 9 keygroup, 10 audio), nombre, valores, mezcla,
  *         cadena de efectos, y los pads de los bancos A–D; KITX los de E–H (pad n = nota 36 + n, 128 pads)
  *   PAD4  modo de muestra del pad (loop, punto de loop, mono, filtro, warp…)
+ *   PCOL  color propio de cada pad (u8 pista, u8 nº, y por pad u8 pad + u32 0x00RRGGBB); PKCL el que traía su kit
  *   SMPL / SMPX  muestra n: ruta en la tarjeta («/media/<tarjeta>/…») y nombre
  *   EVNT  patrón p (128 por pista, A–H × 16) de la pista t: largo en pulsos y notas (pulso, duración, tecla, velocidad,
  *         probabilidad, banderas: 8 = silenciada); ELEN duraciones largas; PTCH semitonos por nota (16 Levels Tune);
@@ -95,6 +96,11 @@
             P4.filter = r.u8(); P4.cutoff = r.u8(); P4.resonance = r.u8(); r.skip(5);
             P4.warp = r.u8(); r.u8(); P4.gain = r.i16();
           }
+          break;
+        case 'PCOL': case 'PKCL':                                             // color propio del pad / el que traía el kit (0xRRGGBB)
+          t = r.u8(); if (t >= 16) break;
+          T = trk(t); n = r.u8();
+          for (k = 0; k < n && r.ok; k++) { var cn = r.u8() % PADS, cv = r.u32() % 0x1000000; (T[tag === 'PCOL' ? 'colors' : 'kitColors'] = T[tag === 'PCOL' ? 'colors' : 'kitColors'] || {})[cn] = cv; }
           break;
         case 'SMPL': case 'SMPX':
           n = tag === 'SMPX' ? r.u16() : r.u8();
@@ -235,6 +241,7 @@
       pad.attack = SPL.clamp(Math.round(secs(x.attack) * 0.3 / 3 * 127), 0, 127);
       pad.release = SPL.clamp(Math.round((secs(x.release) * 0.5 + 0.003) / 3 * 127), 0, 127); pad.hold = 100;
       pad.mlEnv = { attack: x.attack, decay: x.decay, sustain: x.sustain, release: x.release, decayFromStart: !!x.decayFromStart };
+      if (T.colors && T.colors[x.n] != null) pad.color = T.colors[x.n];   // sin color propio: el de siempre
       pad.melodee = { track: T.t, pad: x.n, sample: x.sample, file: s.path };
       pad.vinyl = true;
       return pad;
