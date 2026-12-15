@@ -1272,6 +1272,7 @@
     } catch (e) { SPL.fail(e, 'exportar como proyecto de la ' + kind); }
   }
   U.exportAs = exportAs;
+  U.refreshTitle = refreshTitle;
   function setupMenu() {
     var H = SHC();
     if (!H || !H.ui || !H.ui.menu) { $('btn-menu').hidden = true; return; }

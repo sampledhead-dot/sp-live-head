@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.52 (15-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.53 (15-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -164,6 +164,7 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.53** (15-12-2026) — Versión común (MPC-Head cambia el nombre de los proyectos de la MPC; aquí sin cambios para el usuario).
 - **26.12.52** (15-12-2026) — **Color de cada pad** (petición del usuario): se elige en el editor del pad («COLOR»), viene de los
   proyectos de Melodee y de la MPC, se guarda en el `.splive` y va a Ableton (color de la cadena del Drum Rack, el más parecido de la
   paleta de Live; el exacto en su nota, para volver). La SP no tiene colores de pad: no se envían a la SP.
