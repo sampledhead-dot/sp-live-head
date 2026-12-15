@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.55 (15-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.56 (15-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -18,7 +18,7 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 ## Arquitectura
 **Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
 (`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js,
-sp404.js, spfile.js, mpc.js, melodee.js`,
+sp404.js, spfile.js, mpc.js, melodee.js, koala.js`,
 `css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
 (`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
 grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
@@ -121,6 +121,8 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - `shcore.py`: menú ☰, enviar pad al Editor y patrón a CrazyHead, recibir, copia .shdatos.
 
 ## Límites conocidos (26.12.28)
+- **Koala** (26.12.56): probado con el proyecto del usuario y uno de prueba, no con proyectos de Koala con sub-pads (chop),
+  probabilidad, automatización o Stretch (avisos: Stretch suena sin estirar). El formato de Koala está en la hoja de MPC-Head.
 - **Convertir a proyecto de la MPC Sample** (26.12.34): probado abriendo el resultado en MPC-Head y aquí, **no en una MPC real**.
   En la MPC: bancos I–J a bancos libres A–H (o se pierden, con aviso), pads cromáticos como copias afinadas en pads libres, BUS FX,
   PING-PONG, HOLD, VINYL y roll no existen; el tempo de cada banco va a cada secuencia. Abrir proyectos de la MPC aquí: grupos 11–16
@@ -164,6 +166,9 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.56** (15-12-2026) — **Abre proyectos de Koala Sampler (.koala)** (petición del usuario, con su «SAMPLED HEAD IS BACK-1»,
+  Koala 2.0.33 Android) **con sus bancos y sus secuencias**, para convertirlos a proyectos de la SP-404MK2 y de la MPC Sample
+  (o a Ableton): el .koala, un zip que lo contiene o la carpeta descomprimida. Lector común `js/koala.js`; prueba `tests/koala_open.py`.
 - **26.12.55** (15-12-2026) — **BassHead de Melodee → Ableton Live con su plugin** (petición del usuario: «si convertimos un proyecto
   de Melodee con el MPC Head, al pasarlo a Ableton ya lo tenemos con el plugin correcto y todos sus parámetros»). `melodee.js` lee
   `PLGT` (pista de plug-in) y `PLUG` (ruta, estado «MCLP» + el del plug-in, nombre); las pistas de BassHead (`…/BassHead/BassHead.clap`)
