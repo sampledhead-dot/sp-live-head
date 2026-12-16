@@ -39,7 +39,7 @@
     { id: 'fuzzhead', name: 'FuzzHead', path: 'FuzzHead/', takes: ['stem', 'loop', 'phrase', 'pad'], desc: 'Guitarra o bajo a sinte' },
     { id: 'glitchhead', name: 'GlitchHead', path: 'GlitchHead/', takes: ['loop', 'stem', 'pad', 'phrase'], desc: 'Efectos glitch' },
     { id: 'spb', name: 'Sample Pack Builder', path: 'spb-head/', takes: ['stem', 'loop'], desc: 'Packs de samples' },
-    { id: 'tuner', name: 'SampledHead Tuner', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Afinador y acordes' },
+    { id: 'tuner', name: 'TunerHead', path: 'Sampledhead-tuner/', takes: ['stem', 'loop', 'notes'], desc: 'Afinador, acordes y escala' },
     { id: 'tonopad', name: 'TonoPad', path: 'Tono-Pad/', takes: ['stem', 'loop', 'pad', 'notes'], desc: 'Tono y pads afinados' },
     { id: 'splive', name: 'SP Live Head', path: 'sp-live-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la SP-404MKII' },
     { id: 'mpchead', name: 'MPC-Head', path: 'mpc-head/', takes: ['pad', 'loop', 'stem', 'phrase', 'kit', 'notes'], desc: 'Proyectos de la MPC Sample' }
