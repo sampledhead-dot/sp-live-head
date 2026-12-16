@@ -18,7 +18,7 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 ## Arquitectura
 **Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
 (`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js,
-sp404.js, spfile.js, mpc.js, melodee.js, koala.js`,
+sp404.js, spfile.js, mpc.js, melodee.js, koala.js, stretch.js`,
 `css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
 (`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
 grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
@@ -122,7 +122,9 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 
 ## Límites conocidos (26.12.28)
 - **Koala** (26.12.56): probado con el proyecto del usuario y uno de prueba, no con proyectos de Koala con sub-pads (chop),
-  probabilidad, automatización o Stretch (avisos: Stretch suena sin estirar). El formato de Koala está en la hoja de MPC-Head.
+  probabilidad o automatización. **STRETCH** (26.12.58): WSOLA (como CrazyHead); estirar mucho (más de ×2) se nota; un pad con
+  STRETCH tocado por patrones con tempos distintos se consolida al tempo más usado (aviso). En la SP la muestra va ya estirada:
+  si luego cambias el tempo en la SP no se reajusta (la SP no lo hace con estas muestras). El formato de Koala está en la hoja de MPC-Head.
 - **Convertir a proyecto de la MPC Sample** (26.12.34): probado abriendo el resultado en MPC-Head y aquí, **no en una MPC real**.
   En la MPC: bancos I–J a bancos libres A–H (o se pierden, con aviso), pads cromáticos como copias afinadas en pads libres, BUS FX,
   PING-PONG, HOLD, VINYL y roll no existen; el tempo de cada banco va a cada secuencia. Abrir proyectos de la MPC aquí: grupos 11–16
