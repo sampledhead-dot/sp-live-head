@@ -121,6 +121,8 @@ with sync_playwright() as pw:
     check(sorted(M2["pads"]) == sorted(fl(i) for i in ids) and (notes(M2, "A01"), notes(M2, "A02"), notes(M2, "A03")) == (29, 56, 14) and M2["pats"]["A01"]["bpm"] == 80,
           "el .xpj se vuelve a abrir: mismos pads, notas y tempo")
     m2 = M2["pads"]
+    check(all(m2[fl(k)]["color"] == (v["color"] if v["color"] is not None else 0x229ED0) for k, v in p.items()) and any(v["color"] for v in p.values()),
+          "los colores de los pads llegan al .xpj de la MPC (programPads) y vuelven; los pads sin color, el azul de siempre: %s" % [(fl(k), v["color"], m2[fl(k)]["color"]) for k, v in list(p.items())[:3]])
     check(abs(m2["A06"]["end"] - m2["A06"]["start"] - 12 * m2["A06"]["sr"]) <= 2 and not m2["A06"]["stretch"], "a la MPC, consolidado: A10 de Koala (A06 de la MPC) dura 12 s (%s fotogramas)" % (m2["A06"]["end"] - m2["A06"]["start"]))
     mp3, M3 = openp(ctx, MPC, OUT + "/koala_sp.zip")
     check((notes(M3, "A01"), notes(M3, "A02")) == (29, 56) and sorted(M3["pads"]) == sorted(fl(i) for i in ids), "y el proyecto de la SP hecho con él también se abre en MPC-Head (pads en su sitio)")

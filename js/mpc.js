@@ -446,6 +446,19 @@
     d.samples = pool; kit.samples = JSON.parse(JSON.stringify(pool));
     ins.forEach(function (x, j) { if (x.mixable && x.mixable.audioRoute) x.mixable.audioRoute.destination = j < 32 ? 1 : 2; });   // como el proyecto original: pads 1–32 al Submix 1
     kit.program.drum.instruments = ins;
+    /* Colores de los pads (26.12.62, informe del usuario: «se ponen todos en azul en la MPC»): programPads como la MPC y Melodee
+       los leen (ellic-core pad_colours_of): Universal = false y pads.valueN = 0xRRGGBB del pad n (n = banco·16 + pad); los pads sin
+       color propio y los vacíos, el color único que traía la plantilla (universalPad, el azul de siempre). */
+    var pp = kit.program.programPads, cols = {};
+    pads.forEach(function (p) {
+      if (p.color == null || slotOf[p.id] == null) return;
+      cols[slotOf[p.id]] = p.color & 0xFFFFFF;
+      if (tuned[p.id]) Object.keys(tuned[p.id]).forEach(function (kk) { cols[tuned[p.id][kk]] = p.color & 0xFFFFFF; });   // copias afinadas: el mismo color
+    });
+    if (pp && Object.keys(cols).length) {
+      var def = Number(pp.universalPad) || 0; pp.Universal = { value0: false }; pp.PadsFollowTrackColour = { value0: false };
+      pp.pads = pp.pads || {}; for (var c = 0; c < 128; c++) pp.pads['value' + c] = cols[c] != null ? cols[c] : def;
+    }
     var nfp = kit.program.padNoteMap && kit.program.padNoteMap.noteForPad;
     function noteOf(n) { var v = nfp && nfp['value' + n]; return v != null ? Number(v) : (36 + n) % 128; }
     // secuencias
