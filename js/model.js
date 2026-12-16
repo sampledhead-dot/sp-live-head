@@ -134,8 +134,48 @@
      aquí se pasan los niveles a la escala de esta máquina (por dB), los grupos de silencio a su rango, los bancos de pads y de
      patrones a los suyos (la MPC Sample solo tiene A–H: los de I y J van a bancos libres o, si no caben, se quitan con aviso)
      y el tempo a su forma (SP: por banco; MPC: por secuencia). */
+  /* ---- orden de los pads de cada máquina (petición del usuario, 26.12.60): SP-404MK2 y Koala ponen el pad 1 arriba a la
+     izquierda; la MPC Sample y Melodee, abajo. Al pasar de una a otra, cada pad va al MISMO SITIO de la rejilla (la fila de
+     arriba sigue arriba) aunque cambie su número: pad 1 de la SP ⇄ pad 13 de la MPC. P.padOrder = orden de la máquina de la
+     que vienen los números de los pads ('top' | 'bottom'); sin él, el de esta app. */
+  M.flipIndex = function (i) { return (3 - Math.floor(i / 4)) * 4 + (i % 4); };
+  function flipLabel(id) { var n = Number(String(id).slice(1)) - 1; return /^[A-J]\d\d$/.test(id) && n >= 0 && n < 16 ? M.padLabel(id[0], M.flipIndex(n)) : id; }
+  // cambia P: cada pad a la fila simétrica de su banco; las notas de los bancos lo siguen (notesToo) o ya van por sitio
+  function flipPads(P, notesToo) {
+    P.pads.forEach(function (p) { p.index = M.flipIndex(p.index); p.id = M.padLabel(p.bank, p.index); });
+    P.padById = {}; P.pads.forEach(function (p) { P.padById[p.id] = p; });
+    P.patterns.forEach(function (pt) {
+      var nc = {};
+      Object.keys(pt.clips).forEach(function (k) {
+        if (k.length === 1) nc[k] = !notesToo ? pt.clips[k] : pt.clips[k].map(function (n) {
+          var i = M.padIndexFromNote(n.k); return i < 0 ? n : Object.assign({}, n, { k: M.padNote(M.flipIndex(i)) });
+        });
+        else nc[flipLabel(k)] = pt.clips[k];                         // pista cromática de un pad
+      });
+      pt.clips = nc;
+    });
+    if (P.mpc && P.mpc.current) P.mpc.current = flipLabel(P.mpc.current);
+  }
+  /* Copia de P con los números de pad de la máquina `order` (para escribir el proyecto de la otra máquina). P no cambia. */
+  M.inOrder = function (P, order) {
+    if ((P.padOrder || MCH.padOrder || 'top') === order) return P;
+    var Q = Object.assign({}, P, {
+      pads: P.pads.map(function (p) { return Object.assign({}, p); }),
+      patterns: P.patterns.map(function (pt) { return Object.assign({}, pt, { clips: Object.assign({}, pt.clips) }); }),
+      mpc: P.mpc ? Object.assign({}, P.mpc) : P.mpc
+    });
+    flipPads(Q, true); Q.padOrder = order;
+    return Q;
+  };
   M.fitMachine = function (P) {
     var W = P.warnings = P.warnings || [];
+    var here = MCH.padOrder || 'top', from = P.padOrder || here;
+    if (from !== here) {
+      flipPads(P, !P.notesByPlace);
+      W.push('Pads en el mismo sitio que en ' + (P.origin || 'la otra máquina') + ' (la fila de arriba sigue arriba): en la ' + (MCH.name || 'máquina') +
+        ' el pad 1 está ' + (here === 'bottom' ? 'abajo' : 'arriba') + ' a la izquierda, así que cambian los números (pad 1 ⇄ pad 13).');
+    }
+    P.padOrder = here; delete P.notesByPlace;
     var src = P.levelScale || M.SCALE_ID, dst = M.SCALE_ID;
     if (src !== dst && M.SCALES[src]) P.pads.forEach(function (pad) { if (pad.level != null) pad.level = M.SCALES[dst].level(M.SCALES[src].db(pad.level)); });
     P.levelScale = dst;
@@ -567,7 +607,7 @@
   var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw', 'color', 'stretch'];
   M.toJSON = function (P) {
     return {
-      app: SPL.app, machine: SPL.MACHINE.id, format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
+      app: SPL.app, machine: SPL.MACHINE.id, padOrder: SPL.MACHINE.padOrder || 'top', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
       warnings: P.warnings || [],
       pads: P.pads.filter(M.hasSound).map(function (p) { var o = {}; PADKEYS.forEach(function (k) { o[k] = p[k]; }); return o; }),
       patterns: P.patterns.map(function (p) { var o = { id: p.id, bpm: p.bpm, tsNum: p.tsNum, tsDen: p.tsDen, beats: p.beats, clips: p.clips }; if (p.plug) o.plug = p.plug; return o; }),
@@ -592,6 +632,8 @@
     var P = { v: 2, name: j.name || 'Proyecto', origin: j.origin || '', pads: [], padById: {}, patterns: [], tracks: [], warnings: j.warnings || [] };
     // escala de los niveles: la de la app que lo guardó (MPC-Head = MPC; SP Live Head y los antiguos = SP)
     P.levelScale = j.machine === 'mpc' || (!j.machine && j.app === 'MPC-Head') ? 'mpc' : 'sp';
+    // números de pad de la app que lo guardó (MPC-Head = pad 1 abajo); sus notas ya van por sitio (nota 36 = abajo a la izquierda)
+    P.padOrder = j.padOrder || (P.levelScale === 'mpc' ? 'bottom' : 'top'); P.notesByPlace = true;
     for (var i = 0; i < (j.pads || []).length; i++) {
       var q = j.pads[i], pad = M.newPad(P, q.id);
       PADKEYS.forEach(function (k) { if (q[k] !== undefined) pad[k] = q[k]; });

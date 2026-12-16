@@ -197,7 +197,7 @@
     SPL.step('MPC: leyendo ' + (src.name || 'proyecto') + '.xpj');
     var doc = await X.readDoc(await src.xpj()), d = doc.data;
     var tracks = d.tracks || [];
-    var P = { v: 2, name: opts.name || src.name || 'Proyecto de la MPC', origin: 'MPC Sample', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: 'mpc' };
+    var P = { v: 2, name: opts.name || src.name || 'Proyecto de la MPC', origin: 'MPC Sample', padOrder: 'bottom', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: 'mpc' };
     P.mpc = { version: doc.head[1], file: (src.name || '') + '.xpj', banks: {}, pads: {}, tracks: [] };
 
     // secuencias por número
@@ -377,7 +377,8 @@
   X.build = async function (P, opts) {
     opts = opts || {};
     var W = [], T = await tpl(), name = fileSafe(opts.name || P.name || 'Proyecto');
-    if (SPL.stretch) P = await SPL.stretch.consolidate(P, W);                  // STRETCH: se consolida (la muestra va ya estirada al tempo)
+    if (SPL.stretch) P = await SPL.stretch.consolidate(P, W);
+    P = M.inOrder(P, 'bottom');                                                   // la MPC: pad 1 abajo (cada pad en su sitio)                  // STRETCH: se consolida (la muestra va ya estirada al tempo)
     var MB = 'ABCDEFGH'.split(''), appB = M.BANKS;
     var D = JSON.parse(T.shell.split('@KIT@').join('KIT')), d = D.data, kit = d.tracks[0];
     var pads = P.pads.filter(M.hasSound);

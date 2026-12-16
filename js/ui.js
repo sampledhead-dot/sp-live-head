@@ -71,7 +71,7 @@
         SPL.file = { name: items[0].name, size: items[0].size, type: items[0].type };
         SPL.step('Archivo elegido: ' + items[0].name);
         P = await SPL.machineIO.fromFiles(items, items[0].name);
-      } else if (items.length === 1 && new RegExp('\\.(zip|splive|' + EXT + ')$', 'i').test(items[0].name || '')) {
+      } else if (items.length === 1 && new RegExp('\\.(zip|splive|mpchead|' + EXT + ')$', 'i').test(items[0].name || '')) {
         var file = items[0];
         SPL.file = { name: file.name, size: file.size, type: file.type };
         status('Abriendo «' + file.name + '»…');

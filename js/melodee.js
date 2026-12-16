@@ -198,7 +198,7 @@
     opts = opts || {};
     SPL.step('Melodee: leyendo ' + (src.name || 'proyecto') + '.mldp');
     var D = X.parse(await src.mldp());
-    var P = { v: 2, name: opts.name || D.name || src.name || 'Proyecto de Melodee', origin: 'Melodee', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: 'mpc' };
+    var P = { v: 2, name: opts.name || D.name || src.name || 'Proyecto de Melodee', origin: 'Melodee', padOrder: 'bottom', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: 'mpc' };
     P.melodee = { file: (src.name || D.name) + '.mldp', tracks: [] };
 
     // pistas de kit con sonidos o notas; las demás, aviso

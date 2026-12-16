@@ -80,7 +80,8 @@
   }
   F.build = async function (P, name, prog) {
     prog = prog || function () { };
-    var SW = []; if (SPL.stretch) P = await SPL.stretch.consolidate(P, SW);     // STRETCH: la SP no estira; la muestra va ya estirada
+    var SW = []; if (SPL.stretch) P = await SPL.stretch.consolidate(P, SW);
+    P = M.inOrder(P, 'top');                                                      // la SP: pad 1 arriba (cada pad en su sitio)     // STRETCH: la SP no estira; la muestra va ya estirada
     var Q = SPL.sp, pc = new Uint8Array(52000), dv = new DataView(pc.buffer), files = [];
     pc.set(PC_HEAD, 0);
     var T = M.ensureTempo(P), tempos = T.banks.slice(0, 10), b;

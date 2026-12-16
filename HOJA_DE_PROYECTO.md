@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.59 (16-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.60 (16-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -168,6 +168,16 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.60** (16-12-2026) — **Cada pad en el mismo sitio al cambiar de máquina** (petición del usuario, con capturas de Koala, MPC-Head y SP
+  Live Head: «deberíamos mantener el mismo orden, aunque cambie la numeración de los pads»). SP-404MK2 y Koala ponen el pad 1 arriba a
+  la izquierda; la MPC Sample y Melodee, abajo. Ahora la fila de arriba sigue arriba: pad 1 de la SP/Koala ⇄ pad 13 de la MPC (pad n →
+  `M.flipIndex(n)` = (3 − fila)·4 + columna, dentro de cada banco), y las notas de los patrones siguen a su pad (suena igual).
+  `P.padOrder` dice de qué máquina son los números ('top' SP/Koala, 'bottom' MPC/Melodee; el `.splive`/`.mpchead` lo guarda);
+  `model.fitMachine` los pasa a los de la app al abrir; `M.inOrder(P, orden)` hace una copia para escribir el proyecto de la otra
+  máquina (`spfile.build` → 'top', `mpc.build` → 'bottom'). Vale para: Koala, SP y MPC/Melodee abiertos en la otra app, «Exportar
+  como proyecto de la SP / de la MPC», «Enviar a la MPC» y el archivo de una app abierto en la otra (antes sus notas no
+  coincidían con los pads). Ida y vuelta = igual. Ableton ya iba por sitio (Drum Rack). Arreglado también: SP Live Head abre `.mpchead`.
+  Pruebas: `convert.py`, `koala_open.py`, `melodee_open.py` (posiciones y golpes por pad). No probado en las máquinas reales.
 - **26.12.59** (16-12-2026) — **Arreglado: el proyecto de Koala no se abría en Android** (informe del usuario, programa de Android, con su
   «SAMPLED HEAD IS BACK-1»): Android guarda el archivo como «… .koala (1)» (añade « (1)» detrás de la extensión) y la app no lo
   reconocía. Ahora (`SPL.tidyFile`, común) se quita « (n)» del final y, si el archivo no tiene una extensión conocida, se mira el

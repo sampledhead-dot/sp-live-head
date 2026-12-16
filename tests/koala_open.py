@@ -54,6 +54,8 @@ def openp(ctx, url, f, sel="#file"):
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: d.accept()); pg.goto("file://" + url)
     if sel == "#folder": pg.evaluate("() => { const i = document.getElementById('folder'); if (i) i.removeAttribute('webkitdirectory'); }")
     pg.set_input_files(sel, f); pg.wait_for_function("SPL.state.P && SPL.state.pat", timeout=120000); return pg, pg.evaluate(SUM)
+def fl(i):
+    n = int(i[1:]) - 1; return i[0] + "%02d" % ((3 - n // 4) * 4 + n % 4 + 1)
 def notes(S, pid): return sum(len(v) for v in S["pats"][pid]["clips"].values())
 
 with sync_playwright() as pw:
@@ -107,18 +109,24 @@ with sync_playwright() as pw:
 
     print("== → proyecto de la MPC Sample (MPC-Head) ==")
     mp, M1 = openp(ctx, MPC, REAL)
-    check(M1["pads"]["B01"]["level"] == 100 and (notes(M1, "A01"), notes(M1, "A02")) == (29, 56), "MPC-Head: nivel 100 (0 dB) y las mismas notas")
+    check(M1["pads"]["B13"]["level"] == 100 and (notes(M1, "A01"), notes(M1, "A02")) == (29, 56), "MPC-Head: nivel 100 (0 dB) y las mismas notas")
+    check(sorted(M1["pads"]) == sorted(fl(i) for i in ids) and all(M1["pads"][fl(k)]["frames"] == v["frames"] and M1["pads"][fl(k)]["color"] == v["color"] for k, v in p.items()),
+          "MPC-Head: cada pad en el mismo sitio que en Koala (pad 1 de Koala = A13 de la MPC, arriba a la izquierda)")
+    check(M1["pads"]["A13"]["gate"] and M1["pads"]["A14"]["mute"] == 3 and M1["pads"]["A06"]["stretch"] == 16, "A01 de Koala → A13 (NOTE ON), A02 → A14 (grupo 3), A10 → A06 (STRETCH 16)")
+    hk = mp.evaluate("""(() => { const P = SPL.state.P, H = {}; P.patterns.forEach(q => Object.keys(q.clips).forEach(k => { if (k.length === 1) q.clips[k].forEach(n => { const i = SPL.model.padIndexFromNote(n.k); if (i >= 0) { const id = SPL.model.padLabel(k, i); H[id] = (H[id] || 0) + 1; } }); })); return H; })()""")
+    hs = sp.evaluate("""(() => { const P = SPL.state.P, H = {}; P.patterns.forEach(q => Object.keys(q.clips).forEach(k => { if (k.length === 1) q.clips[k].forEach(n => { const i = SPL.model.padIndexFromNote(n.k); if (i >= 0) { const id = SPL.model.padLabel(k, i); H[id] = (H[id] || 0) + 1; } }); })); return H; })()""")
+    check(hs and all(hk.get(fl(k)) == v for k, v in hs.items()), "y cada pad recibe sus golpes (la batería suena igual): %s" % list(hs.items())[:3])
     raw = blob(mp, "SPL.mpc.exportZip(SPL.state.P)"); open(OUT + "/koala_mpc.zip", "wb").write(raw)
     mp2, M2 = openp(ctx, MPC, OUT + "/koala_mpc.zip")
-    check(sorted(M2["pads"]) == ids and (notes(M2, "A01"), notes(M2, "A02"), notes(M2, "A03")) == (29, 56, 14) and M2["pats"]["A01"]["bpm"] == 80,
+    check(sorted(M2["pads"]) == sorted(fl(i) for i in ids) and (notes(M2, "A01"), notes(M2, "A02"), notes(M2, "A03")) == (29, 56, 14) and M2["pats"]["A01"]["bpm"] == 80,
           "el .xpj se vuelve a abrir: mismos pads, notas y tempo")
     m2 = M2["pads"]
-    check(abs(m2["A10"]["end"] - m2["A10"]["start"] - 12 * m2["A10"]["sr"]) <= 2 and not m2["A10"]["stretch"], "a la MPC, consolidado: A10 dura 12 s (%s fotogramas)" % (m2["A10"]["end"] - m2["A10"]["start"]))
+    check(abs(m2["A06"]["end"] - m2["A06"]["start"] - 12 * m2["A06"]["sr"]) <= 2 and not m2["A06"]["stretch"], "a la MPC, consolidado: A10 de Koala (A06 de la MPC) dura 12 s (%s fotogramas)" % (m2["A06"]["end"] - m2["A06"]["start"]))
     mp3, M3 = openp(ctx, MPC, OUT + "/koala_sp.zip")
-    check((notes(M3, "A01"), notes(M3, "A02")) == (29, 56), "y el proyecto de la SP hecho con él también se abre en MPC-Head")
+    check((notes(M3, "A01"), notes(M3, "A02")) == (29, 56) and sorted(M3["pads"]) == sorted(fl(i) for i in ids), "y el proyecto de la SP hecho con él también se abre en MPC-Head (pads en su sitio)")
 
     print("== proyecto de prueba (zip con el .koala dentro y la carpeta) ==")
-    t1, T = openp(ctx, MPC, OUT + "/dentro.zip")
+    t1, T = openp(ctx, SP, OUT + "/dentro.zip")
     q = T["pads"]
     check(T["name"] == "Prueba Koala" and sorted(q) == ["A01", "A02", "A03", "B02"], "pads 0, 1, 2 y 17 (B02)")
     check(q["A01"]["level"] == t1.evaluate("SPL.model.dbLevel(20 * Math.log10(0.5))") and q["A01"]["pan"] == -50 and q["A01"]["mute"] == 2 and q["A01"]["color"] == 0x47D604,

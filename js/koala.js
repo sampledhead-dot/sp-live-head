@@ -52,7 +52,7 @@
     var song = (await src.json('song.json')) || {}, seq = (await src.json('sequence.json')) || {}, smp = await src.json('sampler/sampler.json');
     if (!smp || !Array.isArray(smp.pads)) throw new Error('No es un proyecto de Koala (falta sampler/sampler.json).');
     var name = String(song.name || opts.name || src.name || 'Proyecto de Koala').replace(/\.koala(?:[_ ]?\(?\d+\)?)?$/i, '');
-    var P = { v: 2, name: name, origin: 'Koala', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: M.SCALE_ID };
+    var P = { v: 2, name: name, origin: 'Koala', padOrder: 'top', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: M.SCALE_ID };
     P.koala = { version: song.version || '', platform: song.platform || '' };
     var BANKS = M.BANKS, max = BANKS.length * 16;
 

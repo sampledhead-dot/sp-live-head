@@ -141,7 +141,7 @@
     var pt = (opts.live && opts.live.words) && opts.live.setWords ? Q.projectTempo(opts.live.setWords) : Q.projectTempo(pc.settings);
     var tSel = pt.sel, tProj = pt.project;
     function tempoFor(bank) { return tSel === 'project' ? tProj : tempos[bank]; }
-    var P = { v: 2, name: opts.name || pc.name || 'SP-404MK2', origin: 'SP-404MK2', pads: [], padById: {}, patterns: [], tracks: [], warnings: [] };
+    var P = { v: 2, name: opts.name || pc.name || 'SP-404MK2', origin: 'SP-404MK2', padOrder: 'top', pads: [], padById: {}, patterns: [], tracks: [], warnings: [] };
     if (pc.version === 2) P.warnings.push('PADCONF.BIN de una versión antigua del firmware (sin nombre de proyecto).');
     SPL.step('Convirtiendo muestras (.SMP → WAV)');
     var smpKeys = [];
