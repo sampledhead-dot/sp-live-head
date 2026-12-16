@@ -63,6 +63,7 @@
     try {
       var items = arg && arg.length != null && !arg.name ? Array.prototype.slice.call(arg) : [arg];
       if (!skipConfirm && !confirmDiscard()) return;
+      if (items.length === 1) items[0] = await SPL.tidyFile(items[0]);        // «x.koala (1)» de Android, archivos sin extensión
       var P;
       SPL.partial = null;
       SPL.audio.player.stop(true);

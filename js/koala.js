@@ -51,7 +51,7 @@
     SPL.step('Koala: leyendo ' + (src.name || 'proyecto'));
     var song = (await src.json('song.json')) || {}, seq = (await src.json('sequence.json')) || {}, smp = await src.json('sampler/sampler.json');
     if (!smp || !Array.isArray(smp.pads)) throw new Error('No es un proyecto de Koala (falta sampler/sampler.json).');
-    var name = String(song.name || opts.name || src.name || 'Proyecto de Koala').replace(/\.koala(_\d+)?$/i, '');
+    var name = String(song.name || opts.name || src.name || 'Proyecto de Koala').replace(/\.koala(?:[_ ]?\(?\d+\)?)?$/i, '');
     var P = { v: 2, name: name, origin: 'Koala', pads: [], padById: {}, patterns: [], tracks: [], warnings: [], levelScale: M.SCALE_ID };
     P.koala = { version: song.version || '', platform: song.platform || '' };
     var BANKS = M.BANKS, max = BANKS.length * 16;
@@ -150,21 +150,21 @@
   };
 
   SPL.formats.koala = {
-    label: 'Koala', single: /\.koala(_\d+)?$/i,
+    label: 'Koala', single: /\.koala(?:[_ ]?\(?\d+\)?)?$/i,
     fromZip: async function (zip, name) {
-      var names = Object.keys(zip.files), src = sourceFromZip(zip, String(name || '').replace(/\.(zip|koala(_\d+)?)$/i, ''));
+      var names = Object.keys(zip.files), src = sourceFromZip(zip, String(name || '').replace(/\.(zip|koala(?:[_ ]?\(?\d+\)?)?)$/i, ''));
       if (!src) {                                                  // un zip con un .koala dentro
-        var k = names.filter(function (n) { return /\.koala(_\d+)?$/i.test(n) && !/^__MACOSX\//.test(n); })[0];
+        var k = names.filter(function (n) { return /\.koala(?:[_ ]?\(?\d+\)?)?$/i.test(n) && !/^__MACOSX\//.test(n); })[0];
         if (!k) return null;
-        src = sourceFromZip(await JSZip.loadAsync(await zip.file(k).async('uint8array')), base(k).replace(/\.koala(_\d+)?$/i, ''));
+        src = sourceFromZip(await JSZip.loadAsync(await zip.file(k).async('uint8array')), base(k).replace(/\.koala(?:[_ ]?\(?\d+\)?)?$/i, ''));
         if (!src) return null;
       }
       return await X.decode(src, { name: src.name });
     },
     fromFiles: async function (items, name) {
-      var one = items.length === 1 && /\.koala(_\d+)?$/i.test(items[0].name || '');
+      var one = items.length === 1 && /\.koala(?:[_ ]?\(?\d+\)?)?$/i.test(items[0].name || '');
       if (one) {
-        var z = await JSZip.loadAsync(await items[0].arrayBuffer()), src = sourceFromZip(z, items[0].name.replace(/\.koala(_\d+)?$/i, ''));
+        var z = await JSZip.loadAsync(await items[0].arrayBuffer()), src = sourceFromZip(z, items[0].name.replace(/\.koala(?:[_ ]?\(?\d+\)?)?$/i, ''));
         if (!src) throw new Error('«' + items[0].name + '» no es un proyecto de Koala.');
         return await X.decode(src, { name: src.name });
       }

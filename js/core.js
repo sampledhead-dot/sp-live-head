@@ -3,7 +3,7 @@
   'use strict';
   var MACHINE = window.SPL_MACHINE || { id: 'sp', name: 'SP-404MK2', app: 'SP Live Head', key: 'splive', db: 'splivehead', ext: 'splive', me: 'splive', padOrder: 'top', muteMax: 10, tempo: 'bank', feat: {} };
   var SPL = window.SPL = {
-    version: '26.12.58',
+    version: '26.12.59',
     app: MACHINE.app,
     MACHINE: MACHINE,
     opts: {},          // opciones elegidas (se vuelcan en el informe)
@@ -155,6 +155,24 @@
       for (var i = 0; i < o.length; i++) { var P = await SPL.formats[o[i]].fromFiles(items, name); if (P) return fit(P); }
       throw new Error('No encuentro un proyecto en lo que has elegido: abre la carpeta del proyecto de la SP-404MK2 (la que contiene PADCONF.BIN, PTN y SMPL), la del proyecto de la MPC Sample (la que contiene el .xpj y su carpeta «…_[ProjectData]») o su .zip.');
     }
+  };
+  /* Nombre «limpio» de un archivo suelto: Android y los navegadores añaden « (1)» al final al bajar dos veces el mismo
+     («x.koala (1)», «x.zip (2)»); y si no tiene una extensión conocida, se mira el contenido (zip, Melodee, gzip del .xpj). */
+  SPL.tidyFile = async function (f) {
+    if (!f || !f.name) return f;
+    var nm = String(f.name).replace(/\s*\(\d+\)\s*$/, '').replace(/\s+$/, '');
+    if (!/\.(zip|splive|mpchead|koala(_\d+)?|xpj|mldp|als)$/i.test(nm)) {
+      try {
+        var h = new Uint8Array(await f.slice(0, 8).arrayBuffer()), t = String.fromCharCode.apply(null, h);
+        if (t.slice(0, 4) === 'PK\u0003\u0004') nm += '.zip';
+        else if (t === 'MELODEE1') nm += '.mldp';
+        else if (h[0] === 0x1f && h[1] === 0x8b) nm += '.xpj';
+      } catch (e) { }
+    }
+    if (nm === f.name) return f;
+    SPL.step('Archivo «' + f.name + '» leído como «' + nm + '»');
+    var g = new File([f], nm, { type: f.type, lastModified: f.lastModified });
+    return g;
   };
   SPL.padLabel = function (bank, idx) { return bank + String(idx + 1).padStart(2, '0'); };
   SPL.fmtBpm = function (b) { return (Math.round(b * 10) / 10).toString(); };
