@@ -83,7 +83,7 @@
       pad.attack = SPL.clamp(Math.round((Number(x.attack) || 0) / 3 * 127), 0, 127);
       pad.release = SPL.clamp(Math.round((Number(x.release) || 0) / 3 * 127), 0, 127);
       var col = /^#?([0-9a-f]{6})$/i.exec(String(x.color || '')); if (col) pad.color = parseInt(col[1], 16);
-      if (bool(x.stretching)) stretched.push(id);
+      if (bool(x.stretching) && Number(x.stretchLength) > 0) { pad.stretch = { beats: Math.round(Number(x.stretchLength) * 100) / 100 }; stretched.push(id); }
       if (bool(x.muted)) muted++;
       pad.koala = { pad: n, sampleId: x.sampleId };
       byNum[n] = pad;
@@ -128,7 +128,7 @@
     if (lost.length) W.push(lost.length + ' pad(s) de Koala no caben en los ' + BANKS.length + ' bancos de la app: ' + lost.slice(0, 8).join(', ') + '.');
     if (missing.length) W.push('Faltan las muestras de ' + missing.length + ' pad(s): ' + missing.slice(0, 6).join(', ') + '.');
     if (decodeErr.length) W.push('No se pudieron leer: ' + decodeErr.join(', '));
-    if (stretched.length) W.push('Pads con «Stretch» en Koala (' + stretched.join(', ') + '): aquí suenan sin estirar, a su velocidad original.');
+    if (stretched.length) W.push('Pads con «Stretch» de Koala (' + stretched.join(', ') + '): pasan con STRETCH (se estiran al tempo; a Ableton con Warp; a la SP y la MPC, consolidados).');
     if (Object.keys(tuned).length) W.push(Object.keys(tuned).length + ' pad(s) tocados con tono por nota pasan a cromático.');
     if (orphan) W.push(orphan + ' nota(s) de pads sin sonido se han quitado.');
     if (chance) W.push(chance + ' nota(s) con probabilidad: aquí suenan siempre.');

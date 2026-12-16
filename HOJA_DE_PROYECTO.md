@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.56 (15-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.58 (16-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -166,6 +166,15 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.58** (16-12-2026) — **STRETCH en los pads** (petición del usuario: «el stretch del koala… a Ableton se mantendría… a la SP-404MK2 y la MPC Sample se podría consolidar el sample al tempo del proyecto»).
+  `pad.stretch = { beats }`: la parte inicio–fin dura N negras al tempo, sin cambiar el tono. Motor común `js/stretch.js` (WSOLA, el de CrazyHead «Ajustar al tempo»):
+  · al tocar, el pad se estira al tempo del patrón que suena (caché por tempo; al exportar audio, al tempo de cada patrón);
+  · editor de muestra: fila STRETCH (Activado/Apagado, negras, 1/2/4/8/16, tempo propio de la muestra);
+  · a Ableton: Simpler/Sampler con Warp (Complex) y dos marcadores con el tempo de la muestra; al volver de Live, el Warp vuelve a ser STRETCH;
+  · a la SP-404MK2 y a la MPC Sample: la muestra se **consolida** (se guarda ya estirada al tempo de los patrones que la tocan; si hay varios tempos, al más usado, con aviso). El proyecto abierto no cambia;
+  · lectores: Koala (`stretching` + `stretchLength` negras), Melodee (PAD4 Warp «Seq» + negras o tempo propio) y .xpj (`warpEnable` + `tempo`).
+  Prueba ampliada `tests/koala_open.py` (A09 8, A10 16, A11 8 negras; 12 s a 80 BPM; Warp en el .als validado; consolidado en SP y MPC).
+  No probado: en Ableton real, en la SP real, en la MPC real, ni el warp de un .xpj o de un .mldp reales (solo por el formato).
 - **26.12.56** (15-12-2026) — **Abre proyectos de Koala Sampler (.koala)** (petición del usuario, con su «SAMPLED HEAD IS BACK-1»,
   Koala 2.0.33 Android) **con sus bancos y sus secuencias**, para convertirlos a proyectos de la SP-404MK2 y de la MPC Sample
   (o a Ableton): el .koala, un zip que lo contiene o la carpeta descomprimida. Lector común `js/koala.js`; prueba `tests/koala_open.py`.

@@ -348,6 +348,13 @@
     pad.attack = SPL.clamp(Math.round(A * 127), 0, 127); pad.release = SPL.clamp(Math.round(R * 127), 0, 127); pad.hold = 100;
     pad.mpcEnv = { attack: A, decay: D, sustain: Sus, release: R, decayFromEnd: flag(amp.DecayFromEnd, 'value0', true) };
     var pc = padColorOf(K.prog, pi); if (pc != null) pad.color = pc;
+    // Warp de la MPC (warpEnable + tempo de la muestra) → STRETCH; con warp la MPC Sample no aplica la afinación del pad (Padbangers, de oído)
+    var we = inst.warpEnable; we = we && typeof we === 'object' ? we.value0 : we;
+    var wt = Number(inst.tempo && typeof inst.tempo === 'object' ? inst.tempo.value0 : inst.tempo);
+    if ((we === true || we === 'true' || we === 1) && wt > 0 && pad.sr) {
+      var bts = (pad.end - pad.start) / pad.sr * wt / 60;
+      if (bts > 0.05) { pad.stretch = { beats: Math.round(bts * 100) / 100 }; pad.pitch = 0; pad.fine = 0; }
+    }
     pad.mpc = { track: K.ti, inst: pi, layer: sl.index, file: file };
     pad.vinyl = true;
     if (K.type === 1) K.kgRoot = num(layer, 'rootNote', 61) - 1;
@@ -370,6 +377,7 @@
   X.build = async function (P, opts) {
     opts = opts || {};
     var W = [], T = await tpl(), name = fileSafe(opts.name || P.name || 'Proyecto');
+    if (SPL.stretch) P = await SPL.stretch.consolidate(P, W);                  // STRETCH: se consolida (la muestra va ya estirada al tempo)
     var MB = 'ABCDEFGH'.split(''), appB = M.BANKS;
     var D = JSON.parse(T.shell.split('@KIT@').join('KIT')), d = D.data, kit = d.tracks[0];
     var pads = P.pads.filter(M.hasSound);

@@ -97,7 +97,7 @@
             P4.loop = !!(fl & 1); P4.loopLock = !!(fl & 2); P4.mono = !!(fl & 4); P4.decayFromStart = !!(fl & 8);
             P4.loopStart = r.u32(); r.u8(); r.u8(); r.u8();                   // link, offset, sensibilidad
             P4.filter = r.u8(); P4.cutoff = r.u8(); P4.resonance = r.u8(); r.skip(5);
-            P4.warp = r.u8(); r.u8(); P4.gain = r.i16();
+            P4.warp = r.u8(); P4.beats = r.u8(); P4.gain = r.i16();
           }
           break;
         case 'PCOL': case 'PKCL':                                             // color propio del pad / el que traía el kit (0xRRGGBB)
@@ -269,7 +269,12 @@
       pad.attack = SPL.clamp(Math.round(secs(x.attack) * 0.3 / 3 * 127), 0, 127);
       pad.release = SPL.clamp(Math.round((secs(x.release) * 0.5 + 0.003) / 3 * 127), 0, 127); pad.hold = 100;
       pad.mlEnv = { attack: x.attack, decay: x.decay, sustain: x.sustain, release: x.release, decayFromStart: !!x.decayFromStart };
-      if (T.colors && T.colors[x.n] != null) pad.color = T.colors[x.n];   // sin color propio: el de siempre
+      if (T.colors && T.colors[x.n] != null) pad.color = T.colors[x.n];
+      // Warp «Seq» de Melodee (warp = 1: sigue el tempo; «beats» negras, o 0 = su tempo propio en décimas) → STRETCH
+      if (x.warp === 1 && !sliceRange) {
+        var wb = x.beats > 0 ? x.beats : (x.ownTempo > 0 ? (pad.end - pad.start) / pad.sr * (x.ownTempo / 10) / 60 : 0);
+        if (wb > 0.05) pad.stretch = { beats: Math.round(wb * 100) / 100 };
+      }
       pad.melodee = { track: T.t, pad: x.n, sample: x.sample, file: s.path };
       pad.vinyl = true;
       return pad;

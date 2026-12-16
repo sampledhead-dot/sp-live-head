@@ -80,6 +80,7 @@
   }
   F.build = async function (P, name, prog) {
     prog = prog || function () { };
+    var SW = []; if (SPL.stretch) P = await SPL.stretch.consolidate(P, SW);     // STRETCH: la SP no estira; la muestra va ya estirada
     var Q = SPL.sp, pc = new Uint8Array(52000), dv = new DataView(pc.buffer), files = [];
     pc.set(PC_HEAD, 0);
     var T = M.ensureTempo(P), tempos = T.banks.slice(0, 10), b;
@@ -115,7 +116,7 @@
     var lost = 0;
     P.patterns.forEach(function (pat) { var rr = Q.patternToPtn(P, pat); files.push([Q.patFile(pat.id), rr.bytes]); lost += rr.lostExtra; });
     files.unshift(['PADCONF.BIN', pc]);
-    return { files: orderFiles(files), tempos: tempos, lostExtra: lost };
+    return { files: orderFiles(files), tempos: tempos, lostExtra: lost, warnings: SW };
   };
 
   /* Por tempo de banco (la SP): en un proyecto de la MPC (tempo por secuencia) cada banco toma el de su primera secuencia */
@@ -138,6 +139,7 @@
       var z = new JSZip(), folder = 'PROJECT_01';
       r.files.forEach(function (f) { z.file(folder + '/' + f[0], f[1]); });
       if (r.lostExtra) W.push(r.lostExtra + ' evento(s) de Roll no se pueden escribir.');
+      (r.warnings || []).forEach(function (w) { W.push(w); });
       var far = P.pads.filter(function (p) { return M.hasSound(p) && Math.abs((p.pitch | 0) + (p.fine | 0) / 100) > 12; }).length;
       if (far) W.push(far + ' pad(s) tienen un tono de más de 12 semitonos: en la SP se recorta (−12…+7).');
       var mm = P.pads.filter(function (p) { return (p.mute | 0) > 10; }).length;

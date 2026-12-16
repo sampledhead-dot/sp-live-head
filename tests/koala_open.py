@@ -5,7 +5,7 @@ de la MPC Sample con bancos y secuencias (petición del usuario, con su «SAMPLE
   tono por nota (cromático), 3/4, notas con probabilidad y de pads vacíos.
 - Conversión: a proyecto de la SP-404MK2 (SP Live Head) y de la MPC Sample (MPC-Head), que se vuelven a abrir con las mismas
   notas, tempo y pads."""
-import os, io, json, base64, zipfile, tempfile, shutil, struct, math
+import gzip, re, os, io, json, base64, zipfile, tempfile, shutil, struct, math
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 SP = os.path.abspath(os.path.join(HERE, "..", "index.html"))
@@ -43,7 +43,7 @@ with zipfile.ZipFile(OUT + "/dentro.zip", "w") as z: z.writestr("Mis cosas/prueb
 zipfile.ZipFile(io.BytesIO(kb.getvalue())).extractall(OUT + "/Prueba Koala")
 
 SUM = """(() => { const P = SPL.state.P; return { name: P.name, origin: P.origin, pads: Object.fromEntries(P.pads.map(p => [p.id, { frames: p.frames, start: p.start, end: p.end, level: p.level,
-  pan: p.pan, pitch: p.pitch, mute: p.mute, gate: p.gate, loop: p.loop, loopTop: p.loopTop, reverse: p.reverse, chromatic: !!p.chromatic, color: p.color }])),
+  pan: p.pan, pitch: p.pitch, mute: p.mute, gate: p.gate, loop: p.loop, loopTop: p.loopTop, reverse: p.reverse, chromatic: !!p.chromatic, color: p.color, stretch: p.stretch ? p.stretch.beats : 0, sr: p.sr }])),
   pats: Object.fromEntries(P.patterns.map(q => [q.id, { bpm: q.bpm, ts: q.tsNum + '/' + q.tsDen, beats: q.beats, clips: q.clips }])), warnings: P.warnings }; })()"""
 def blob(pg, expr):
     b64 = pg.evaluate("""async () => { const r = await (%s); const b = r.blob || r; const a = new Uint8Array(await b.arrayBuffer());
@@ -76,6 +76,21 @@ with sync_playwright() as pw:
     hats = sorted(n["t"] for n in pa["A01"]["clips"]["B"] if n["k"] == sp.evaluate("SPL.model.padNote(3)"))
     check(hats[:3] == [0.5, 1.0, 1.5], "charles cada corchea (4096 pulsos de Koala por negra): %s" % hats[:3])
     check(any("Stretch" in w for w in S["warnings"]), "avisa de los pads con Stretch")
+    check((p["A09"]["stretch"], p["A10"]["stretch"], p["A11"]["stretch"], p["A01"]["stretch"]) == (8, 16, 8, 0), "STRETCH de Koala: A09 8, A10 16, A11 8 negras; los demás sin")
+    r = sp.evaluate("""async () => { const P = SPL.state.P, pad = P.padById.A10; await SPL.audio.preparePad(P, pad); const v = SPL.stretch.voicePad(pad, 80);
+       const v2 = SPL.stretch.voicePad(pad, 120); return { a: v.buf.length, b: v2.buf.length, sr: v.buf.sampleRate, pitch: v.pitch }; }""")
+    check(r["a"] == round(16 * 60 / 80 * r["sr"]) and r["b"] == round(16 * 60 / 120 * r["sr"]), "al tocar se estira al tempo: 16 negras = 12 s a 80 BPM, 8 s a 120 (%s)" % r)
+    sp.click("#pad-grid .pad:nth-child(10)") if sp.locator("#pad-grid .pad").count() >= 10 else None
+    lv = blob(sp, "SPL.live.exportZip(SPL.state.P, {})")
+    zl = zipfile.ZipFile(io.BytesIO(lv)); x = gzip.decompress(zl.read([n for n in zl.namelist() if n.endswith(".als")][0])).decode()
+    open(OUT + "/koala_live.zip", "wb").write(lv); zl.extractall(OUT + "/koala_live"); al = os.path.join(OUT, "koala_live", [n for n in zl.namelist() if n.endswith(".als")][0])
+    import subprocess; rr = subprocess.run(["python3", "/home/claude/scripts/als_validate.py", al], capture_output=True, text=True)
+    check(rr.returncode == 0 and "FALLO" not in rr.stdout, "el .als con Warp pasa el validador %s" % rr.stdout[-80:])
+    mk = [m for m in re.findall(r'<WarpMarker Id="1" SecTime="([^"]+)" BeatTime="([^"]+)"', x) if m[0] != "0.015625"]
+    check(sorted(m[1] for m in mk) == ["16", "8", "8"], "a Ableton: Simpler con Warp y sus marcadores (8, 16 y 8 negras): %s" % mk)
+    lb = sp.evaluate("""async (b) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); const P = await SPL.live.importZip(u.buffer, 'x.zip');
+       return P.pads.filter(p => p.stretch).map(p => p.id + ':' + p.stretch.beats).sort(); }""", base64.b64encode(lv).decode())
+    check(lb == ["A09:8", "A10:16", "A11:8"], "y vuelve de Ableton con su STRETCH: %s" % lb)
 
     print("== → proyecto de la SP-404MK2 ==")
     raw = blob(sp, "SPL.spfile.exportZip(SPL.state.P)"); open(OUT + "/koala_sp.zip", "wb").write(raw)
@@ -85,6 +100,10 @@ with sync_playwright() as pw:
     check(sorted(S2["pads"]) == ids and (notes(S2, "A01"), notes(S2, "A02"), notes(S2, "A03")) == (29, 56, 14) and S2["pats"]["A02"]["bpm"] == 80 and S2["pats"]["A02"]["beats"] == 16,
           "SP Live Head lo vuelve a abrir: mismos pads, notas, tempo y largo")
     check(S2["pads"]["A01"]["gate"] and S2["pads"]["A02"]["mute"] == 3, "GATE y grupos en la SP")
+    q2 = S2["pads"]
+    check(abs(q2["A10"]["frames"] - 12 * q2["A10"]["sr"]) <= 2 and abs(q2["A09"]["frames"] - 6 * q2["A09"]["sr"]) <= 2 and q2["A10"]["stretch"] == 0,
+          "a la SP, consolidado: A10 dura 12 s y A09 6 s (16 y 8 negras a 80 BPM) — %s y %s fotogramas" % (q2["A10"]["frames"], q2["A09"]["frames"]))
+    check(S["pads"]["A10"]["stretch"] == 16, "el proyecto abierto conserva su STRETCH (la consolidación es solo en la copia)")
 
     print("== → proyecto de la MPC Sample (MPC-Head) ==")
     mp, M1 = openp(ctx, MPC, REAL)
@@ -93,6 +112,8 @@ with sync_playwright() as pw:
     mp2, M2 = openp(ctx, MPC, OUT + "/koala_mpc.zip")
     check(sorted(M2["pads"]) == ids and (notes(M2, "A01"), notes(M2, "A02"), notes(M2, "A03")) == (29, 56, 14) and M2["pats"]["A01"]["bpm"] == 80,
           "el .xpj se vuelve a abrir: mismos pads, notas y tempo")
+    m2 = M2["pads"]
+    check(abs(m2["A10"]["end"] - m2["A10"]["start"] - 12 * m2["A10"]["sr"]) <= 2 and not m2["A10"]["stretch"], "a la MPC, consolidado: A10 dura 12 s (%s fotogramas)" % (m2["A10"]["end"] - m2["A10"]["start"]))
     mp3, M3 = openp(ctx, MPC, OUT + "/koala_sp.zip")
     check((notes(M3, "A01"), notes(M3, "A02")) == (29, 56), "y el proyecto de la SP hecho con él también se abre en MPC-Head")
 

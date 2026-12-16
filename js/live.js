@@ -58,6 +58,18 @@
     setv(part, 'SampleEnd', e - 1);
     setv(part, 'SustainLoop/Start', pad.loop ? lt : s); setv(part, 'SustainLoop/End', e - 1);
     setv(part, 'ReleaseLoop/Start', s); setv(part, 'ReleaseLoop/End', e - 1);
+    // STRETCH → Warp de Simpler/Sampler: dos marcadores con el tempo propio de la muestra; Live la ajusta solo al tempo del set
+    var wp = sub(part, 'SampleWarpProperties');
+    if (wp && SPL.stretch && SPL.stretch.on(pad)) {
+      var s0 = clamp(pad.start | 0, 0, pad.frames - 1), e0 = clamp(pad.end || pad.frames, s0 + 1, pad.frames);
+      var spb = (e0 - s0) / pad.sr / Number(pad.stretch.beats), dur = pad.frames / pad.sr, wm = sub(wp, 'WarpMarkers'), doc = part.ownerDocument;
+      setv(wp, 'IsWarped', 'true'); setv(wp, 'WarpMode', 4);                           // 4 = Complex (sirve para loops con melodía)
+      if (wm) {
+        kids(wm).forEach(function (c) { wm.removeChild(c); });
+        wm.appendChild(ce(doc, 'WarpMarker', { Id: '0', SecTime: '0', BeatTime: '0' }));
+        wm.appendChild(ce(doc, 'WarpMarker', { Id: '1', SecTime: fmt(dur), BeatTime: fmt(dur / spb) }));
+      }
+    }
     return part;
   }
   /* ENVELOPE de la SP → Live: ATTACK/RELEASE (127 = 3 s) son los fundidos de One-Shot (ms); en Classic (LOOP), Attack/Release del envolvente */
@@ -358,7 +370,7 @@
         if (T.kind === 'chrom') {
           var pd = T.pads[0];
           if (!pd.gate && !pd.loop) {            // ONE SHOT cromático: cada nota dura lo que la muestra a su tono (como en la SP)
-            var sec = (pd.end - pd.start) / pd.sr;
+            var sec = SPL.stretch && SPL.stretch.on(pd) ? SPL.stretch.seconds(pd, p.bpm) : (pd.end - pd.start) / pd.sr;
             notes = notes.map(function (n) { var d = sec * p.bpm / 60 / Math.pow(2, (n.k - 60 + pd.pitch + pd.fine / 100) / 12); return { t: n.t, d: Math.max(0.01, Math.min(d, Lb - n.t)), v: n.v, k: n.k }; });
           }
         }
@@ -459,6 +471,18 @@
         var tf = Number(val(dev, 'Pitch/TransposeFine/Manual')); if (isFinite(tf)) pad.fine = clamp(Math.round(tf), -100, 100);
         var part = desc(dev, 'MultiSamplePart'), ls2 = part && Number(val(part, 'SustainLoop/Start'));
         if (pad.loop && isFinite(ls2)) pad.loopTop = clamp(Math.round(ls2 * ratio), pad.start, pad.end - 1);
+        // Warp de Live → STRETCH: negras que dura la parte inicio–fin según los marcadores
+        var wpI = part && sub(part, 'SampleWarpProperties');
+        if (wpI && String(val(wpI, 'IsWarped')) === 'true') {
+          var mk = Array.prototype.slice.call((sub(wpI, 'WarpMarkers') || { getElementsByTagName: function () { return []; } }).getElementsByTagName('WarpMarker'))
+            .map(function (m) { return [Number(m.getAttribute('SecTime')), Number(m.getAttribute('BeatTime'))]; }).filter(function (m) { return isFinite(m[0]) && isFinite(m[1]); });
+          var ref = sub(part, 'SampleRef'), srL = Number(val(ref, 'DefaultSampleRate')) || pad.sr || 44100;
+          if (mk.length >= 2 && mk[mk.length - 1][1] > mk[0][1]) {
+            var spbI = (mk[mk.length - 1][0] - mk[0][0]) / (mk[mk.length - 1][1] - mk[0][1]);
+            var regS = ((Number(val(part, 'SampleEnd')) || 0) + 1 - (Number(val(part, 'SampleStart')) || 0)) / srL;
+            if (spbI > 0 && regS > 0) pad.stretch = { beats: Math.round(regS / spbI * 100) / 100 };
+          }
+        }
       }
       if (op.branch) {
         var ch = Number(val(op.branch, 'BranchInfo/ChokeGroup')); if (ch > 0 && ch <= 10) pad.mute = ch;

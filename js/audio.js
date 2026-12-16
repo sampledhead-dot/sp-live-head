@@ -42,7 +42,7 @@
       console.warn(pad.bufErr);
     }
   };
-  AU.invalidate = function (pad) { pad.buf = null; pad.revBuf = null; pad.ppBuf = null; };
+  AU.invalidate = function (pad) { pad.buf = null; pad.revBuf = null; pad.ppBuf = null; if (SPL.stretch) SPL.stretch.forget(pad); };
   AU.prepareAll = async function (P, onProgress) {
     var list = P.pads.filter(function (p) { return p.data && !p.buf; }), n = 0;
     for (var i = 0; i < list.length; i++) { await AU.preparePad(P, list[i]); n++; if (onProgress) onProgress(n, list.length); }
@@ -66,7 +66,11 @@
     }
     pad.ppBuf = out; pad.ppKey = key; return out;
   }
+  // tempo al que se estiran los pads con STRETCH (el del patrón que suena; al renderizar, el del patrón)
+  var ST_BPM = null;
+  AU.stretchBpm = function () { return ST_BPM || (PL.playing ? PL.bpm : (SPL.state && SPL.state.pat && SPL.state.pat.bpm) || PL.bpm || 120); };
   function playNote(c, dest, voices, pad, semis, when, durSec, vel, forceHold) {
+    if (SPL.stretch && SPL.stretch.on(pad)) { var sv = SPL.stretch.voicePad(pad, AU.stretchBpm()); if (sv) pad = sv; }
     var buf = pad.reverse ? pad.revBuf : pad.buf;
     if (!buf) return null;
     var prev = voices[pad.id];
@@ -147,6 +151,7 @@
     var c = AU.ensure();
     PL.stop(true);
     PL.P = P; PL.pat = pat; PL.bpm = pat.bpm;
+    if (SPL.stretch) P.pads.forEach(function (p) { if (SPL.stretch.on(p)) SPL.stretch.voicePad(p, pat.bpm); });   // STRETCH listo antes de sonar
     PL.anchorTime = c.currentTime + 0.06; PL.anchorBeat = 0; PL.cursor = 0;
     PL.voices = {};
     PL.playing = true;
@@ -267,7 +272,8 @@
     var sr = 44100, L = pat.beats, spb = 60 / pat.bpm;
     var dur = L * spb * (loops || 1) + (tail == null ? 1 : tail);
     var off = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
-    var voices = {}, dest = makeMaster(off, raw);
+    var voices = {}, dest = makeMaster(off, raw), keepBpm = ST_BPM;
+    ST_BPM = pat.bpm;
     for (var it = 0; it < (loops || 1); it++) {
       P.tracks.forEach(function (T) {
         (pat.clips[T.idx] || []).slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (n) {
@@ -278,6 +284,7 @@
         });
       });
     }
+    ST_BPM = keepBpm;
     return await off.startRendering();
   };
 

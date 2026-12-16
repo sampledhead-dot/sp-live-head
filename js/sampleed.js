@@ -220,6 +220,20 @@
     });
     var nc = el('button', 'small', 'Sin color'); nc.disabled = pad.color == null; nc.onclick = function () { setColor(null); }; cw.appendChild(nc);
     grid.appendChild(row('COLOR', cw));
+    // STRETCH (como el «Stretch» de Koala y el Warp de la MPC): la parte que suena dura N negras al tempo, sin cambiar el tono
+    if (SPL.stretch) {
+      var ST = SPL.stretch, bpmNow = SPL.audio.stretchBpm(), on = ST.on(pad);
+      var sw = el('div', 'ed-color ed-stretch'), tg = el('button', 'small' + (on ? ' on' : ''), on ? 'Activado' : 'Apagado');
+      var bi = el('input'); bi.type = 'number'; bi.min = '0.25'; bi.max = '512'; bi.step = '0.25'; bi.style.width = '70px';
+      bi.value = on ? pad.stretch.beats : ST.guessBeats(pad, bpmNow); bi.title = 'Negras que dura la parte que suena';
+      var setSt = function (v) { pad.stretch = v; h.changed(pad, 'stretch'); E.render(box, P, pad, h); };
+      tg.onclick = function () { setSt(on ? null : { beats: Math.max(0.25, Number(bi.value) || ST.guessBeats(pad, bpmNow)) }); };
+      bi.onchange = function () { var v = Number(bi.value); if (v > 0 && on) setSt({ beats: Math.min(512, v) }); };
+      sw.appendChild(tg); sw.appendChild(bi); sw.appendChild(el('span', 'hint', 'negras'));
+      [1, 2, 4, 8, 16].forEach(function (n) { var b = el('button', 'small' + (on && Number(pad.stretch.beats) === n ? ' on' : ''), String(n)); b.onclick = function () { bi.value = n; setSt({ beats: n }); }; sw.appendChild(b); });
+      if (on) sw.appendChild(el('span', 'hint', 'muestra a ' + (Math.round(ST.sampleBpm(pad) * 10) / 10) + ' BPM → suena a ' + (Math.round(bpmNow * 10) / 10)));
+      grid.appendChild(row('STRETCH', sw));
+    }
     // ENVELOPE como en la SP (SHIFT + PITCH/SPEED; manual v5.50 p. 161): ATTACK y RELEASE 0–127 (127 = 3 s), HOLD 1–100 %
     var secs = function (x) { return x ? (x / 127 * SPL.model.ENV_SEC).toFixed(2).replace('.', ',') + ' s' : '0'; };
     var envRows = [
