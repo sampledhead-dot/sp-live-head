@@ -79,7 +79,23 @@
   D.freeKb = function () { var self = this; return this.op(function () { return self.fstatus(fpath(0x18, 0, ''), 'espacio libre'); }); };
 
   /* Escribe un archivo completo (crea o sustituye). Como la app oficial: open 0x602 → write → close → stat. */
-  D.writeFile = function (path, data, prog) {
+  /* Comprobar lo escrito (26.12.77, idea de SP Architect): los archivos de hasta 64 KB (PADCONF, patrones, pantallas) se vuelven
+     a leer y se comparan byte a byte; si no coinciden se escriben otra vez (una vez). Las muestras se comprueban por tamaño. */
+  D.verifyWrites = true; D.verified = 0; D.rewritten = 0;
+  D.writeFile = async function (path, data, prog) {
+    var self = this, size = await this._writeOnce(path, data, prog);
+    if (self.verifyWrites !== false && data.length <= 65536 && self.readFile) {
+      for (var k = 0; k < 2; k++) {
+        var back = await self.readFile(path), same = back.length === data.length;
+        for (var i = 0; same && i < data.length; i++) if (back[i] !== data[i]) same = false;
+        if (same) { self.verified++; return size; }
+        if (k === 0) { self.rewritten++; if (self.log) self.log('USB: ' + path.split('/').pop() + ' no coincide al volver a leerlo: se escribe otra vez'); size = await self._writeOnce(path, data, prog); }
+      }
+      throw new Error('El archivo ' + path.split('/').pop() + ' no ha quedado bien en la SP (comprobado al volver a leerlo)');
+    }
+    return size;
+  };
+  D._writeOnce = function (path, data, prog) {
     var self = this;
     return this.op(async function () {
       var h = await self.fopen(path, 0x602), err = null;
@@ -214,7 +230,7 @@
     return this.op(function () { return self.ctrl(b, function (p) { return p[0] === 0x02; }, 3000, 'nombre del pad'); });
   };
   /* Ajustes de pad (set parameter 01 id): los mismos que edita la app oficial */
-  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78, bus: 0x7A, attack: 0x7C, hold: 0x7D, release: 0x7E };   // 0x66 + palabra (22–24 = envolvente AHR)   // con Vinyl el tono va en speed (0x76, Time Stretch)
+  S4.PARAM = { start: 0x67, end: 0x68, level: 0x69, gate: 0x6A, loop: 0x6B, mute: 0x6D, flags: 0x70, tempo: 0x6F, loopTop: 0x71, pitch: 0x73, fine: 0x74, playMode: 0x75, speed: 0x76, vinyl: 0x77, balance: 0x78, bus: 0x7A, attack: 0x7C, hold: 0x7D, release: 0x7E };   // 0x66 + palabra (22–24 = envolvente AHR)   // con Vinyl el tono va en speed (0x76, Time Stretch)
   D.setPadParams = function (pad, prm) {
     var self = this, P = S4.PARAM;
     return this.op(async function () {

@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.62 (16-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.77 (22-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -18,7 +18,7 @@ App para trabajar los proyectos de la **Roland SP-404MK2**:
 ## Arquitectura
 **Misma base que MPC-Head** (26.12.33, decisión del usuario: «app aparte con el mismo código»): los archivos comunes
 (`js/core.js, template.js, model.js, als.js, live.js, audio.js, midi.js, library.js, export.js, edit.js, roll.js, sampleed.js, ui.js,
-sp404.js, spfile.js, mpc.js, melodee.js, koala.js, stretch.js`,
+sp404.js, spfile.js, mpc.js, melodee.js, koala.js, stretch.js, screens.js, padtools.js`,
 `css/app.css`, `vendor/`, `tools/build-standalone.js`) se editan **solo aquí** y se copian a `../mpc-head` con `node tools/share.js`
 (`--check` para ver si difieren). Lo de cada máquina va en `js/machine.js` (`SPL.MACHINE`: pad 1 arriba o abajo, nota del pad,
 grupos de silencio, tempo por banco o por patrón, escala del nivel, nombre de GATE, qué controles hay, textos, MIDI) y en sus
@@ -57,7 +57,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - **PTN**: b1 = 0x2F + pad dentro del grupo, b2 & 0x0F = grupo (0 = A–E, 1 = F–J), b3 = tecla cromática (133 + posición en la escala; 141 = tono original con el 0 en el pad 5), b4 = velocidad, b6–7 = duración; 480 ppq; compás = ticks / (compases · 480).
 - **Estado USB** (`FE 66 00` → `7E`): 1 proyecto, 3 banco, 5 pad elegido, 8–11 posición del pad que suena (FFFFFFFF = ninguno; vuelve a empezar en cada golpe), 12 modo (4 = menú). Cada golpe de pad con sesión abierta hace que la SP mande sola `7D` (ajustes del proyecto). La app sondea cada 160 ms mientras sigue a la SP y anota en el informe (paso «SP estado») los bytes que cambian, para descifrar lo que falta (¿patrón elegido?).
 - **Escribir en la SP** (SparkyMK2 `03-parameters.md`): cambiar de proyecto `9A proj 00` → `1A status`. Pads en vivo: ajustes `01 id 00 pad valor`, nombre `02`, cargar (import_smp), borrar `91`, mover/intercambiar `95`, recortar `98`, normalizar `A3`, tempo de banco = global `21 + banco` (BPM × 100). **Patrones**: no hay orden para un patrón suelto; se usa la «Import to MKII» de Roland (SparkyMK2 `restore_project`): `FB` → `92 64 00 00 00 00 00` (**borra el proyecto actual**, respuesta `12 status`) → escribir todos los archivos (PADCONF, PICTURE, PTN con .CHN primero, SMPL) → `B1 proj 00` (respuesta `31`, luego `2C`) → `FC`. El PADCONF que se escribe lleva los pads y ajustes leídos en vivo (`9E` × 160 y `FD`), por si la tarjeta aún no tiene lo editado en vivo.
-- **Proyecto de la SP generado por la app** (`SPL.dev.buildProjectFiles`, para enviar a un hueco): PADCONF.BIN de 52 000 B igual que los de la SP del usuario: cabecera `52 46 50 44 00 00 00 A0 03 00 00 00 00 00 7A 80`; 28 ajustes en 0x10 (9000, 0, 0, 0x40×3, 0, 0x20×5, tempos de banco = BPM×100 << 1, ceros); nombre en 0x80 (31 caracteres + espacios); 160 fichas en 0xA0 (ficha vacía: w3 127, w4 1, w6 1, w9 9000, w16 10000, w17 1, w18 64, w20 1, w21 2, w23 100); nombres en 0x6C20 (vacío = 23 espacios + 0); 160 bloques de 128 B a FF en 0x7B20. Muestras: si ya son de 16 bit a 48 kHz se pasan tal cual a .SMP (sin volver a cuantizar); si no, se convierten a 48 kHz y se ajustan S/E/Loop Top. Sin PICTURE (la SP pone sus imágenes). Las copias y zips de la SP se envían tal cual. Comprobado con el decodificador de Python.
+- **Proyecto de la SP generado por la app** (`SPL.dev.buildProjectFiles`, para enviar a un hueco): PADCONF.BIN de 52 000 B igual que los de la SP del usuario: cabecera `52 46 50 44 00 00 00 A0 03 00 00 00 00 00 7A 80`; 28 ajustes en 0x10 (9000, 0, 0, 0x40×3, 0, 0x20×5, tempos de banco = BPM×100 << 1, ceros); nombre en 0x80 (31 caracteres + espacios); 160 fichas en 0xA0 (ficha vacía: w3 127, w4 1, w6 1, w9 9000, w16 10000, w17 1, w18 64, w20 1, w21 2, w23 100); nombres en 0x6C20 (vacío = 23 espacios + 0); 160 bloques de 128 B a FF en 0x7B20. Muestras: si ya son de 16 bit a 48 kHz se pasan tal cual a .SMP (sin volver a cuantizar); si no, se convierten a 48 kHz y se ajustan S/E/Loop Top. PICTURE solo si el proyecto tiene pantallas propias (26.12.77); si no, la SP pone las suyas. Las copias y zips de la SP se envían tal cual. Comprobado con el decodificador de Python.
 - **PTN escrito por la app** (`SPL.sp.writePtn`): cada registro lleva en b0 los ticks hasta el siguiente; huecos de más de 255 con registros de espera `0x80`; al final `00 8C …` y el pie. Ida y vuelta byte a byte con los 21 patrones del usuario. Los patrones sin tocar se copian tal cual; los editados se generan con sus Roll (`0x8D`) y marcas (`0x80` con b7 = FF) si la longitud no cambió; en las notas se conservan b3 (tecla) y los bits altos de b2.
 - **USB**: CDC-ACM 0582:02E7, 921600 8N1; memoria interna `/SP404REMOTE//` (`ROLAND/SP-404MKII/PROJECT_NN/…`), tarjeta SD `/` (`IMPORT`, `EXPORT`, `BKUP`). Ver `SP404MK2_conexion_USB_SparkyMK2.md`.
 - **MIDI**: reparto B (medido): notas 12–91 (canal 1 = A–E, canal 2 = F–J); o = (nota − 12) mod 16, pad = (3 − ⌊o/4⌋)·4 + o mod 4 + 1. Reparto A: canal 1–10 = banco A–J, nota 36 + T[pad − 1], T = 12 13 14 15 8 9 10 11 4 5 6 7 0 1 2 3. «Automático» = B hasta que llega una nota por los canales 3–10.
@@ -168,6 +168,37 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.77** (22-12-2026) — **Ideas de SP Architect y arrastrar pads** (petición del usuario: «implementa las todas, tanto en SP Head como en
+  MPC Head las que se puedan» y «poder arrastrar los sonidos entre pads… con la opción de mover o copiar»). Análisis de SP Architect
+  en el Proyecto (`SPArchitect_analisis.md`; su licencia prohíbe descompilar: solo su web y su guía).
+  · **Arrastrar un pad** a otro con el ratón o el dedo (más de ~14 px): sale su ficha y al soltar se abre «Copiar o mover» con ese
+    destino y «Mover» elegido. Quedarse ~0,4 s sobre la pestaña de un banco cambia de banco. También en el MAPA. (`ui.js padDrag`)
+  · **MAPA** (botón «▦ Mapa» y ☰ › Ayuda): todos los bancos a la vez, tocar para oír y elegir, arrastrar entre bancos, y el
+    **espacio** del proyecto (MB, minutos de audio; con la SP conectada, el libre que dice la SP, sin comprobar).
+  · **BPM y tonalidad** de cada muestra al cargarla (y «🎯 BPM y tono» en el editor): `padtools.js` (golpes + autocorrelación, y el
+    número redondo de negras de un loop; cromagrama + perfiles de Krumhansl). Se ven en el pad; se guardan (`pad.bpm`, `pad.key`);
+    el BPM va al tempo del pad de la SP (palabra 9, parámetro 0x6F, para BPM SYNC) y al .xpj (`metadata.tempo` y `key`).
+  · **Trocear** (editor › «🔪 Trocear…»): 2, 4, 8 o 16 trozos, iguales, por nivel (en los silencios) o por golpes; se oyen uno a uno
+    y se crean los pads de una vez (en pads libres o desde uno elegido). Cada pad usa su trozo de la misma muestra.
+  · **Fundidos** de entrada y salida (lineal o curva), con deshacer. **MULTIPAD**: un pad repartido por los 16 de un banco (tono
+    −8…+7 como CHROMATIC, volumen como 16 VELOCITY o pan), opcional con STRETCH. **Bounce** (☰ › Exportar): un patrón → audio
+    en un pad libre (1, 2 o 4 vueltas, con o sin cola). **Teclado** (botón «⌨ Teclado»): 1–4 / Q–R / A–F / Z–V tocan los pads
+    como se ven. **⇱ WAV** en el editor: arrastrarlo al escritorio o a un DAW saca la muestra (o tocarlo la descarga).
+  · Guía de la máquina (Chuleta Beat) en ☰ › Ayuda.
+  Pruebas nuevas: `tests/padtools_feat.py` (en sp-live-head; se pasa en las dos apps) y `tests/spmerge.py`. **No probado** en la SP ni en la MPC reales, ni el
+  arrastre con un dedo en un móvil real (sí con toques simulados), ni sacar el WAV arrastrando en el programa de escritorio.
+  · **Pantallas de la SP** (☰ › Proyecto, `screens.js`): las 6 imágenes de PICTURE (arranque 1–2, salvapantallas 1–4; BMP de 1
+    bit, 128 × 64, 1086 B, filas de abajo arriba, paleta 0 negro / 1 blanco; comprobado con los proyectos del usuario). Se leen del
+    proyecto, se dibujan (lápiz, goma, alternar, invertir, espejo, texto), se importa una imagen (zoom, encuadre, umbral, tramado,
+    invertir), se ve la animación, biblioteca de juegos de pantallas (localStorage), aplicarlas a proyectos guardados sin abrirlos,
+    PNG. Van en el .splive (`pictures/`), en el proyecto de la SP que genera la app y por USB («Guardar en la SP» o «⬆ Escribir en
+    la SP ahora»; la SP las enseña al volver a cargar el proyecto).
+  · **Analizar antes de escribir** en un hueco ocupado de la SP («🔍 Analizar y combinar…»): pads de la app, de la SP, libres y
+    choques banco a banco, y **Desplazar** (nada se pisa), **Conservar lo de la SP**, **Mezclar** (manda la app) o **Sustituir todo**.
+    Los patrones de la SP se quedan y los de la app van a su sitio o al primer hueco libre (con sus notas siguiendo a su pad). Los
+    archivos que la app no conoce se vuelven a escribir tal cual. Copia de seguridad antes, como siempre.
+  · **Comprobar lo escrito** por USB: los archivos de hasta 64 KB (PADCONF, patrones, pantallas) se vuelven a leer y se comparan;
+    si no coinciden, se escriben otra vez (las muestras, por tamaño, como antes).
 - **26.12.62** (16-12-2026) — **Colores de los pads en el proyecto de la MPC Sample** (informe del usuario: «al exportar en MPC-Head un
   archivo de Koala, los colores no me los exporta; se ponen todos en azul en la MPC»). Antes no se escribían: la plantilla trae
   `programPads` con un solo color para todos (`Universal` = true, `universalPad` = 0x229ED0, azul). Ahora, si algún pad tiene color,

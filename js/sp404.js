@@ -218,6 +218,7 @@
     P.tempo = { banks: tempos.slice(), project: tProj, sel: tSel };
     M.syncTempos(P);
     if (tSel === 'project') P.warnings.push('TEMPO SEL de este proyecto = PROJECT: todos los patrones van al tempo del proyecto (' + SPL.fmtBpm(tProj) + ' BPM), no al de su banco.');
+    if (SPL.screens) { try { var pics = await SPL.screens.readFromSource(src); if (pics) P.pictures = pics; } catch (e) { SPL.step('Pantallas no leídas: ' + e.message); } }
     return P;
   };
 

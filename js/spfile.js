@@ -66,7 +66,7 @@
   /* ---------- un proyecto de la app → archivos de un proyecto de la SP (PADCONF, SMPL, PTN) ----------
      PADCONF.BIN (52 000 B, big-endian, versión 3), igual que los de la SP del usuario: cabecera fija, 28 ajustes en 0x10
      (tempo del proyecto, volúmenes, tempos de banco = BPM×100<<1), nombre en 0x80, 160 fichas de 43 palabras en 0xA0,
-     160 nombres de 24 B en 0x6C20 (vacío = 23 espacios), 160 bloques de 128 B a FF en 0x7B20. Sin PICTURE (la SP pone las suyas). */
+     160 nombres de 24 B en 0x6C20 (vacío = 23 espacios), 160 bloques de 128 B a FF en 0x7B20. PICTURE solo si el proyecto tiene pantallas propias (P.pictures, 26.12.77); si no, la SP pone las suyas. */
   var PC_HEAD = [0x52, 0x46, 0x50, 0x44, 0, 0, 0, 0xA0, 3, 0, 0, 0, 0, 0, 0x7A, 0x80];
   var PC_SET = [9000, 0, 0, 0x40, 0x40, 0x40, 0, 0x20, 0x20, 0x20, 0x20, 0x20];
   var PAD_DEF = { 3: 127, 4: 1, 6: 1, 9: 9000, 16: 10000, 17: 1, 18: 64, 20: 1, 21: 2, 23: 100 };
@@ -106,6 +106,7 @@
       w[0] = cv.smp.length; w[1] = 512 + s0 * bpf; w[2] = 512 + e0 * bpf; w[11] = 512 + lt * bpf;
       w[3] = spLevel(pad); w[4] = pad.gate ? 1 : 0; w[5] = pad.loop ? 0x7FFFFFFF : 0;
       w[7] = SPL.clamp(pad.mute | 0, 0, 10); w[18] = 64 + SPL.clamp(pad.pan || 0, -50, 50);
+      if (pad.bpm >= 40 && pad.bpm <= 200) w[9] = Math.round(pad.bpm * 100);       // BPM de la muestra (para BPM SYNC)
       w[15] = M.playMode(pad); w[22] = SPL.clamp(pad.attack | 0, 0, 127); w[23] = SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100); w[24] = SPL.clamp(pad.release | 0, 0, 127); w[20] = M.busOf(pad);
       if (pad.vinyl === false) { w[17] = 0; w[13] = SPL.clamp(pad.pitch | 0, -12, 12) >>> 0; w[14] = SPL.clamp(pad.fine | 0, -100, 100) >>> 0; }
       else { w[17] = 1; w[13] = 0; w[14] = 0; w[16] = SPL.clamp(M.spSpeed(pad), M.SPEED_MIN, M.SPEED_MAX); }
@@ -117,6 +118,7 @@
     var lost = 0;
     P.patterns.forEach(function (pat) { var rr = Q.patternToPtn(P, pat); files.push([Q.patFile(pat.id), rr.bytes]); lost += rr.lostExtra; });
     files.unshift(['PADCONF.BIN', pc]);
+    if (P.pictures && SPL.screens) SPL.screens.files(P.pictures).forEach(function (f) { files.push(f); });   // pantallas (26.12.77)
     return { files: orderFiles(files), tempos: tempos, lostExtra: lost, warnings: SW };
   };
 

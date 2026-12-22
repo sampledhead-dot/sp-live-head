@@ -445,8 +445,9 @@
     if (!SPL.dev.connected()) { SPL.toast('Conecta la SP-404MK2 por USB', 'warn'); return; }
     var pl = SPL.dev.planSave(P), w = el('div');
     var nTempo = Object.keys(pl.tempos).length;
-    if (!pl.write.length && !pl.remove.length && !nTempo) { SPL.toast('No hay patrones cambiados que guardar en la SP', 'ok'); return; }
+    if (!pl.write.length && !pl.remove.length && !nTempo && !pl.pictures) { SPL.toast('No hay patrones cambiados que guardar en la SP', 'ok'); return; }
     var ul = el('ul');
+    if (pl.pictures) ul.appendChild(el('li', null, 'Se escriben las pantallas (arranque y salvapantallas)'));
     if (pl.write.length) ul.appendChild(el('li', null, 'Se escriben ' + pl.write.length + ' patrón(es): ' + pl.write.join(', ')));
     if (pl.remove.length) ul.appendChild(el('li', null, 'Se borran ' + pl.remove.length + ' patrón(es): ' + pl.remove.join(', ')));
     if (nTempo) ul.appendChild(el('li', null, 'Tempo de banco: ' + Object.keys(pl.tempos).map(function (b) { return SPL.BANKS[b] + ' ' + SPL.fmtBpm(pl.tempos[b]); }).join(', ')));
@@ -509,6 +510,7 @@
         if (pad.bufErr) t.classList.add('bad');
         if (pad.color != null && pad.color >= 0) { t.classList.add('colored'); t.style.setProperty('--pc', M.colorHex(pad.color)); }
         if (S.pat && padHasNotes(pad, S.pat)) t.appendChild(el('span', 'pdot'));
+        var bk = SPL.padTools && SPL.padTools.label(pad); if (bk) t.appendChild(el('span', 'pbk', bk));
       }
       var src = S.padMode !== 'pads' ? P.padById[S.modeSrc] : null;
       if (src) {                                  // CHROMATIC o 16 VELOCITY: los 16 pads tocan el pad elegido
@@ -522,6 +524,7 @@
         padAction(id, true, null, true, e.timeStamp);
         var stop = function (ev) { padAction(id, false, null, true, ev && ev.timeStamp); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
         window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+        if (!src && pad && M.hasSound(pad)) padDrag(e, id);                 // arrastrar a otro pad = mover o copiar
       };
       t.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
       t.addEventListener('dragleave', function () { t.classList.remove('over'); });
@@ -566,6 +569,7 @@
       status('Cargando «' + file.name + '» en ' + id + '…');
       var pad = await M.loadFileIntoPad(P, id, file);
       await SPL.audio.preparePad(P, pad);
+      try { if (SPL.padTools) await SPL.padTools.analyze(P, pad); } catch (e) { SPL.step('Análisis de ' + id + ' no hecho: ' + e.message); }
       SPL.dev.livePad(P, pad, 'data', 'load');
       SPL.sampleEd.resetView(pad);
       SPL.modified = true;
@@ -640,6 +644,7 @@
       },
       loadFile: function (p) { pickAudio(p.id); },
       copyMove: function (p) { copyMovePadDialog(p); },
+      refreshAll: function () { fullRefresh(); },
       groupSelect: function (p) { return groupSelect(P, p); },
       clearPad: function (p) {
         if (!confirm('¿Vaciar el pad ' + p.id + '? Sus notas se quedan en los patrones.')) return;
@@ -661,13 +666,54 @@
     });
   }
   /* Copiar o mover un pad (con o sin su secuencia) */
-  function copyMovePadDialog(pad, mode0) {
+  /* ---- arrastrar un pad a otro (petición del usuario, 26.12.77): con el ratón o el dedo. Si el pad se mueve más de
+     ~14 px aparece su ficha bajo el dedo; al soltar encima de otro pad (de la rejilla o del MAPA) se abre «Copiar o mover»
+     con ese destino y «Mover» elegido. Quedarse encima de la pestaña de un banco ~0,4 s cambia de banco (para llevarlo a otro). */
+  var DRAG = null;
+  function padDrag(e, id) {
+    var x0 = e.clientX, y0 = e.clientY, pid = e.pointerId, ghost = null, over = null, tabTimer = null, tabB = null;
+    function targetAt(x, y) {
+      var n = document.elementFromPoint(x, y);
+      var tile = n && n.closest && n.closest('.pad[data-id], .map-pad[data-id]');
+      var tab = n && n.closest && n.closest('#pad-tabs .tab');
+      return { tile: tile, tab: tab };
+    }
+    function move(ev) {
+      if (ev.pointerId !== pid) return;
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 14) return;
+        var pad = S.P && S.P.padById[id]; if (!pad) return end();
+        ghost = el('div', 'pad-ghost', '⇄ ' + id + ' · ' + (pad.name || ''));
+        document.body.appendChild(ghost); DRAG = id; document.body.classList.add('dragging-pad');
+        SPL.audio.previewStopAll();
+      }
+      ghost.style.left = (ev.clientX + 12) + 'px'; ghost.style.top = (ev.clientY + 12) + 'px';
+      var t = targetAt(ev.clientX, ev.clientY);
+      if (over && over !== t.tile) over.classList.remove('over');
+      over = t.tile && t.tile.dataset.id !== id ? t.tile : null; if (over) over.classList.add('over');
+      var b = t.tab ? t.tab.textContent.trim() : null;
+      if (b !== tabB) { clearTimeout(tabTimer); tabB = b; if (b && b !== S.padBank && SPL.BANKS.indexOf(b) >= 0) tabTimer = setTimeout(function () { S.padBank = b; renderPadTabs(); renderPadGrid(); }, 400); }
+    }
+    function end(ev) {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      clearTimeout(tabTimer);
+      if (!ghost) return;
+      ghost.remove(); DRAG = null; document.body.classList.remove('dragging-pad');
+      if (over) over.classList.remove('over');
+      if (!ev || ev.type === 'pointercancel') return;
+      var t = targetAt(ev.clientX, ev.clientY), to = t.tile && t.tile.dataset.id;
+      if (to && to !== id && S.P && S.P.padById[id]) { SPL.step('Arrastrar ' + id + ' → ' + to); copyMovePadDialog(S.P.padById[id], 'move', to); }
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+  U.padDrag = padDrag;
+  function copyMovePadDialog(pad, mode0, dest) {
     var P = S.P, w = el('div'), mode = mode0 || 'copy', firstFree = null;
     var seg = el('div', 'seg cm-mode'), bC = el('button', 'small', '⧉ Copiar'), bM = el('button', 'small', '⇄ Mover');
     seg.appendChild(bC); seg.appendChild(bM); w.appendChild(row('Acción', seg));
     var sel = el('select', 'cm-dest');
     SPL.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (id === pad.id) continue; var has = P.padById[id] && M.hasSound(P.padById[id]); if (!has && !firstFree) firstFree = id; var o = el('option', null, id + (has ? ' · ' + (P.padById[id].name || 'con muestra') : ' · vacío')); o.value = id; sel.appendChild(o); } });
-    if (firstFree) sel.value = firstFree;
+    if (dest && dest !== pad.id) sel.value = dest; else if (firstFree) sel.value = firstFree;
     w.appendChild(row('Al pad', sel));
     var src = M.padNotes(P, pad.id), nn = src.reduce(function (a, x) { return a + x.notes.length; }, 0);
     var sq = el('input', 'cm-seq'); sq.type = 'checkbox';
@@ -975,6 +1021,11 @@
   var VEL_UP = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 127];
   var VEL16 = []; for (var vi = 0; vi < 16; vi++) VEL16.push(VEL_UP[M.chromPos(vi)]);
   S.padMode = 'pads'; S.modeSrc = null; S.chromShift = 0;
+  S.keyPads = (function () { try { return !!localStorage.getItem(SPL.MACHINE.key + '.keyPads'); } catch (e) { return false; } })();
+  /* Teclado del ordenador (26.12.77): la rejilla tal como se ve, fila a fila */
+  var KEYROWS = ['1234', 'qwer', 'asdf', 'zxcv'], keyDown = {};
+  function keyPad(k) { for (var r = 0; r < 4; r++) { var c = KEYROWS[r].indexOf(k); if (c >= 0) return SPL.padLabel(S.padBank, M.padAt(r * 4 + c)); } return null; }
+  U.keyPad = keyPad;
   function keySemis(i) { return M.chromKey(i, S.chromZero) + (S.chromShift || 0); }
   S.chromZero = (function () { try { var z = Number(localStorage.getItem(SPL.MACHINE.key + '.chromZero')); return z >= 1 && z <= 16 ? z : 5; } catch (e) { return 5; } })();
   function noteName(st) { var N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], n = 60 + st; return N[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2); }
@@ -986,6 +1037,12 @@
       var b = el('button', S.padMode === m[0] ? 'on' : '', m[1]); b.onclick = function () { setPadMode(m[0]); }; seg.appendChild(b);
     });
     box.appendChild(seg);
+    var ex = el('div', 'seg padx');
+    var mp = el('button', 'small', '▦ Mapa'); mp.title = 'Todos los bancos a la vez (y lo que ocupa el proyecto)'; mp.onclick = function () { SPL.padTools.mapDialog(U); }; ex.appendChild(mp);
+    var kb = el('button', 'small' + (S.keyPads ? ' on' : ''), '⌨ Teclado'); kb.title = 'Tocar los pads con el teclado del ordenador: 1 2 3 4 / Q W E R / A S D F / Z X C V (la fila de arriba = los pads de arriba)';
+    kb.onclick = function () { S.keyPads = !S.keyPads; try { localStorage.setItem(SPL.MACHINE.key + '.keyPads', S.keyPads ? '1' : ''); } catch (e) { } renderPadMode(); SPL.toast(S.keyPads ? 'Teclado: 1–4, Q–R, A–F, Z–V tocan los pads' : 'Teclado apagado', 'ok'); };
+    if (!U.isMobile()) ex.appendChild(kb);
+    box.appendChild(ex);
     var src = P.padById[S.modeSrc];
     if (S.padMode !== 'pads' && src) {
       var info = el('div', 'modeinfo');
@@ -1292,6 +1349,7 @@
       proyecto: [it('Proyecto nuevo', '✚', newProject), it('Abrir proyecto (.zip / .' + EXT + ')…', '📂', function () { $('btn-open').click(); }, 'De la ' + MCH.name + ', de la app o de Ableton'),
         it(MCH.folderLabel || 'Abrir carpeta de la SP…', '🗂', function () { $('btn-folder').click(); }), it('Mis proyectos', '📚', libraryDialog),
         it('Guardar', '💾', function () { saveInApp(); }, 'En la app (Ctrl/Cmd+S)', has),
+        it('Pantallas de la SP (arranque y salvapantallas)…', '🖥', function () { SPL.screens.dialog(U); }, 'Dibujar, importar una imagen, biblioteca', function () { return has() && MCH.id === 'sp'; }),
         it('Cambiar el nombre del proyecto…', '✎', renameProjectDialog, FEAT.usb ? 'En la app, en «Mis proyectos» y en la SP' : 'En la app y en «Mis proyectos»', has), it('Descargar archivo del proyecto (.' + EXT + ')', '⬇', saveFileCopy, 'Para llevarlo a otro dispositivo', has)],
       importar: [it(MCH.deviceLabel || 'SP-404MK2 por USB', '🔌', function () { SPL.dev.dialog(U); }, MCH.deviceHint || 'Proyectos, archivos y pads de la máquina'),
         it('Cargar audio en el pad elegido', '🎵', function () { if (S.P) pickAudio(S.padId || SPL.padLabel(S.padBank, 0)); }, 'Uno o varios (van a los pads siguientes)', has),
@@ -1304,11 +1362,14 @@
         it('Exportar como proyecto de la SP-404MK2 (.zip)', '🔁', function () { exportAs('sp'); }, MCH.id === 'sp' ? 'Para la tarjeta o para enviarlo a la SP' : 'Convertir para la SP-404MK2 (se abre en SP Live Head)', has),
         it('Exportar como proyecto de la MPC Sample (.zip)', '🔁', function () { exportAs('mpc'); }, MCH.id === 'mpc' ? 'Para la tarjeta de la MPC (MPC-Sample/Projects)' : 'Convertir para la MPC Sample (se abre en MPC-Head y en la MPC)', has),
         it('Enviar el proyecto a la MPC Sample…', '⬆', function () { SPL.dev.sendDialog(U); }, 'Con Melodee por USB-C o la tarjeta en SD Card Access', function () { return has() && !!(SPL.dev && SPL.dev.sendDialog); }),
+        it('Bounce: patrón → pad…', '⏺', function () { SPL.padTools.bounceDialog(U, function (id) { S.padId = id; S.padBank = id[0]; fullRefresh(); }); }, 'Graba el patrón y lo pone en un pad libre', function () { return !!(S.P && S.pat); }),
         it('Exportar el patrón a MIDI (.mid)', '🎼', exportMidi, 'Una pista por pista de Ableton', function () { return !!(S.P && S.pat); }), it('Exportar audio (WAV / MP3)…', '🔊', exportAudioDialog, 'Las escenas que elijas', has)],
       apps: { kinds: ['pad', 'loop', 'kit', 'notes'], sendHint: 'El pad elegido (o el patrón como audio)', accept: acceptItems,
         provide: async function () { var P = S.P; if (!P) return null; var p = S.padId && P.padById[S.padId]; return p && M.hasSound(p) ? [padItem(p)] : [await patternItem()]; },
         extra: [it('Enviar el patrón (audio) a otra app…', '🔁', async function () { var x = await patternItem(); if (x) sendItems([x]); }, null, has)] },
-      ayuda: [it('Avisos del proyecto', '⚠', function () { $('btn-warn').click(); }, null, has)],
+      ayuda: [it('Avisos del proyecto', '⚠', function () { $('btn-warn').click(); }, null, has),
+        it('Mapa de todos los bancos y espacio', '▦', function () { SPL.padTools.mapDialog(U); }, null, has),
+        it('Guía de la ' + MCH.name + ' (Chuleta Beat)', '📖', function () { var H = SHC(); if (H && H.open) H.open('chuleta'); else window.open('https://sampledhead-dot.github.io/Chuleta-beat/', '_blank'); }, 'Atajos y funciones de la máquina, en castellano')],
       report: function () { SPL.downloadReport(SPL.lastError, SPL.lastWhere || 'menú'); }
     });
   }
@@ -1467,6 +1528,7 @@
       if (document.querySelector('.shm-ov.on, .shc-ov')) return;
       if (mod && k.toLowerCase() === 's') { e.preventDefault(); if (S.P) saveInApp(); return; }
       if (typing && !(mod && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y'))) { if (k === 'Enter') e.target.blur(); return; }
+      if (S.keyPads && !mod && !e.altKey && S.P) { var kp = keyPad(k.toLowerCase()); if (kp) { e.preventDefault(); if (!e.repeat && !keyDown[k.toLowerCase()]) { keyDown[k.toLowerCase()] = kp; padAction(kp, true, null, true, e.timeStamp); } return; } }
       if (k === ' ') { e.preventDefault(); togglePlay(); }
       else if (k === 'Delete' || k === 'Backspace') { if (SPL.roll.deleteSelected()) e.preventDefault(); }
       else if (mod && k.toLowerCase() === 'z') { e.preventDefault(); undoRedo(e.shiftKey); }
@@ -1475,6 +1537,7 @@
       else if (k === 'Escape') { S.sel.clear(); SPL.roll.redraw(); }
       else if (!mod && k.toLowerCase() === 'e') { S.tool = S.tool === 'erase' ? 'draw' : 'erase'; syncTransport(); }
     });
+    window.addEventListener('keyup', function (e) { var k = (e.key || '').toLowerCase(), id = keyDown[k]; if (id) { delete keyDown[k]; padAction(id, false, null, true, e.timeStamp); } });
     window.addEventListener('beforeunload', function (e) { if (SPL.modified) { e.preventDefault(); e.returnValue = ''; } });
     SPL.audio.player.onStop = function () { syncTransport(); SPL.roll.redraw(); };
     setupMenu();

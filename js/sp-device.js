@@ -220,7 +220,8 @@
     var s = Math.round(pad.start * ratio), e = Math.min(frames, Math.round(pad.end * ratio)), lt = Math.round(pad.loopTop * ratio);
     return { start: s, end: e, loopTop: Math.max(s, Math.min(e - 1, lt)), level: pad.level, gate: pad.gate ? 1 : 0, loop: pad.loop ? 1 : 0,
       flags: V.flagsFor(pad), playMode: M.playMode(pad), balance: 64 + (pad.pan || 0), mute: pad.mute || 0,
-      attack: SPL.clamp(pad.attack | 0, 0, 127), hold: SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100), release: SPL.clamp(pad.release | 0, 0, 127), bus: M.busOf(pad) };
+      attack: SPL.clamp(pad.attack | 0, 0, 127), hold: SPL.clamp(pad.hold == null ? 100 : pad.hold | 0, 1, 100), release: SPL.clamp(pad.release | 0, 0, 127), bus: M.busOf(pad),
+      tempo: pad.bpm >= 40 && pad.bpm <= 200 ? Math.round(pad.bpm * 100) : null };      // BPM de la muestra (26.12.77): palabra 9, para BPM SYNC
   };
   // ajuste 0x70 = bits (1 Fixed Velocity, 8/16 modo cromático, 32 One Shot): se conservan los que no toca la app
   V.flagsFor = function (pad) { var o = pad.spRaw ? (pad.spRaw[10] >>> 0) & 0xFFFF : 0; return (o & ~32) | ((!pad.gate && !pad.loop) ? 32 : 0); };
@@ -279,6 +280,12 @@
     return nm;
   };
   V.asciiName = asciiName;
+  /* Espacio libre en la SP (orden de archivo 0x18 de SparkyMK2, en KB; sin comprobar con la SP real) */
+  V.freeSpace = async function () {
+    if (!V.connected()) return null;
+    var kb = await V.d.freeKb(); if (!(kb > 0)) return null;
+    return kb > 1048576 ? (kb / 1048576).toFixed(1).replace('.', ',') + ' GB' : Math.round(kb / 1024) + ' MB';
+  };
   V.liveTarget = function (P) {
     return !!(P && P.fromDevice && V.connected() && V.st && !V.restoring && V.follow.edit && V.st.project === P.fromDevice.project - 1);
   };
@@ -294,7 +301,7 @@
   function paramsFor(pad, what) {
     var r = ratioOf(pad), all = V.padParams(pad, r, Math.round(pad.frames * r)), o = {};
     var map = { points: ['start', 'end', 'loopTop'], mode: ['gate', 'loop', 'flags', 'loopTop'], reverse: ['playMode'], env: ['attack', 'hold', 'release'], bus: ['bus'], level: ['level'],
-      pan: ['balance'], mute: ['mute'] };
+      pan: ['balance'], mute: ['mute'], bpm: ['tempo'] };
     if (what === 'pitch' || what === 'fine') return V.toneParams(pad);
     (map[what] || []).forEach(function (k) { o[k] = all[k]; });
     return o;
@@ -409,7 +416,22 @@
     }
     if (si.project == null || Math.abs(si.project - T.project) > 0.005) out.project = T.project;
     if ((si.sel || 'bank') !== T.sel) out.sel = T.sel;
+    if (P.picturesEdited && P.pictures) out.pictures = true;          // pantallas editadas (26.12.77)
     return out;
+  };
+  /* Pantallas (26.12.77): PICTURE/*.bmp en la carpeta del proyecto ACTUAL de la SP (FB … FC), comprobando lo escrito.
+     La SP las enseña al volver a cargar el proyecto. */
+  V.writeScreens = async function (P, prog) {
+    var d = V.d; if (!V.liveTarget(P)) throw new Error('Abre en la app el proyecto actual de la SP (por USB) para escribir sus pantallas');
+    if (!P.pictures) throw new Error('El proyecto no tiene pantallas propias');
+    var base = S4().projPath(P.fromDevice.project), files = SPL.screens.files(P.pictures);
+    await liveQ; d.busy++;
+    try {
+      await d.op(function () { return d.fire([0xFB, 0x00, 0x00]); });
+      try { for (var i = 0; i < files.length; i++) { if (prog) prog(i / files.length, files[i][0]); await d.writeFile(base + '/' + files[i][0], files[i][1]); } }
+      finally { await d.op(function () { return d.fire([0xFC, 0x00, 0x00]); }).catch(function () { }); }
+      P.picturesEdited = false; SPL.step('Pantallas escritas en el proyecto ' + P.fromDevice.project + ' de la SP');
+    } finally { d.busy--; changed(); }
   };
   V.saveToSp = async function (P, prog, opts) {
     prog = prog || function () { }; opts = opts || {};
@@ -461,6 +483,13 @@
           for (var vi = 0; vi < Math.min(4, plan.write.length); vi++) {
             try { var sres = await d.patternStatus(Q.patIndex(plan.write[vi])); SPL.step('SP: estado del patrón ' + plan.write[vi] + ': ' + hex(Array.prototype.slice.call(sres, 0, 8))); } catch (e) { }
           }
+          if (plan.pictures) {
+            var pfiles = SPL.screens.files(P.pictures), pbase = S4().projPath(p0 + 1);
+            await d.op(function () { return d.fire([0xFB, 0x00, 0x00]); });
+            try { for (var qi = 0; qi < pfiles.length; qi++) await d.writeFile(pbase + '/' + pfiles[qi][0], pfiles[qi][1]); }
+            finally { await d.op(function () { return d.fire([0xFC, 0x00, 0x00]); }).catch(function () { }); }
+            P.picturesEdited = false; SPL.step('SP: pantallas escritas (' + pfiles.length + ')');
+          }
           await settled();
           prog(1, 'Guardado en la SP');
           return { plan: plan, notes: notesF, lostExtra: lostF, files: pf.length, fast: true };
@@ -470,7 +499,8 @@
         }
       }
       // archivos nuevos
-      var files = backup.filter(function (f) { return f[0] !== 'PADCONF.BIN' && !/^PTN\/PTN\d+\.BIN$/i.test(f[0]); });
+      var files = backup.filter(function (f) { return f[0] !== 'PADCONF.BIN' && !/^PTN\/PTN\d+\.BIN$/i.test(f[0]) && !(plan.pictures && /^PICTURE\//i.test(f[0])); });
+      if (plan.pictures) SPL.screens.files(P.pictures).forEach(function (f) { files.push(f); });
       var byName = {}; backup.forEach(function (f) { byName[f[0].toUpperCase()] = f[1]; });
       // PADCONF tal como está AHORA en la SP (pads y ajustes leídos en vivo: lo editado en vivo puede no estar aún en la tarjeta)
       prog(0.4, 'Leyendo los pads de la SP…');
@@ -573,7 +603,7 @@
       if (!V.st || V.st.project !== n - 1) { prog(0, 'Cambiando la SP al proyecto ' + n + '…'); V.expectProject = n - 1; V.st = await d.selectProject(n - 1); }
       var empty = !(await d.exists(S4().projPath(n) + '/PADCONF.BIN'));
       if (!empty) {
-        backup = await readProject(n, function (f, t) { prog(f * 0.4, t); });
+        backup = opts.backup || await readProject(n, function (f, t) { prog(f * 0.4, t); });
         var zb = await V.zipFiles(backup, 'PROJECT_' + String(n).padStart(2, '0'));
         try { await SPL.lib.put({ id: SPL.lib.newId(), kind: 'spbackup', name: 'Copia SP · proyecto ' + n + ' · ' + new Date().toISOString().slice(0, 16).replace('T', ' '), blob: zb, size: zb.size, savedAt: Date.now(), project: n }); }
         catch (e) { SPL.step('No se pudo guardar la copia en la app: ' + e.message); }
@@ -594,6 +624,68 @@
       }
       throw e;
     } finally { d.busy--; V.restoring = false; V.expectProject = null; changed(); }
+  };
+  /* ---- analizar antes de escribir (26.12.77, idea de SP Architect) ----
+     Compara el proyecto de la app con el que hay en un hueco de la SP, banco a banco, y los combina:
+       replace  = sustituir todo (como siempre)
+       merge    = mezclar: los pads de la app pisan a los de la SP donde chocan; el resto de la SP se queda
+       keep     = conservar lo de la SP: los pads de la app solo van donde la SP está vacía (los que chocan no van)
+       shift    = desplazar: nada se pisa; los pads de la app que chocan van a pads libres de la SP (con sus notas)
+     Los patrones de la SP se quedan; los de la app van a su sitio si está libre (con «mezclar», lo pisan) o al primer hueco libre.
+     Los archivos que la app no conoce de esa carpeta se vuelven a escribir tal cual (nunca se borran). */
+  V.readSlot = async function (n, prog) {
+    var raw = await readProject(n, prog || function () { });
+    var src = SPL.sp.makeSource(raw.map(function (f) { return { path: f[0], read: function () { return Promise.resolve(f[1]); } }; }));
+    if (!src) throw new Error('El proyecto ' + n + ' de la SP no tiene PADCONF.BIN');
+    var P2 = await SPL.sp.decode(src, { name: 'PROJECT_' + n }); M.fitMachine(P2);
+    return { P: P2, raw: raw };
+  };
+  V.analyzeSlot = function (A, B) {
+    var out = [];
+    M.BANKS.forEach(function (b) {
+      var r = { bank: b, app: 0, sp: 0, clash: 0, free: 0 };
+      for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i), a = M.hasSound(A.padById[id]), s = M.hasSound(B.padById[id]); if (a) r.app++; if (s) r.sp++; if (a && s) r.clash++; if (!s) r.free++; }
+      out.push(r);
+    });
+    return out;
+  };
+  V.mergeProjects = function (B, A, mode) {
+    var KEYS = Object.keys(M.newPad({ pads: [], padById: {} }, 'A01')).filter(function (k) { return ['id', 'bank', 'index', 'buf', 'revBuf', 'ppBuf'].indexOf(k) < 0; }).concat(['spRaw', 'color', 'stretch', 'bpm', 'key', 'group', 'data', 'wav']);
+    var P = { v: 2, name: B.name, origin: 'SP-404MK2', padOrder: B.padOrder, pads: [], padById: {}, patterns: [], tracks: [], warnings: [], tempo: JSON.parse(JSON.stringify(M.ensureTempo(B))) };
+    function put(src, id) { var p = P.padById[id] || M.newPad(P, id); KEYS.forEach(function (k) { if (src[k] !== undefined) p[k] = src[k]; }); p.buf = null; p.revBuf = null; return p; }
+    B.pads.filter(M.hasSound).forEach(function (p) { put(p, p.id); });
+    var map = {}, lost = [], moved = [];
+    var freeList = []; M.BANKS.forEach(function (b) { for (var i = 0; i < 16; i++) { var id = SPL.padLabel(b, i); if (!M.hasSound(B.padById[id]) && !M.hasSound(A.padById[id])) freeList.push(id); } });
+    A.pads.filter(M.hasSound).forEach(function (p) {
+      var clash = M.hasSound(P.padById[p.id]) && M.hasSound(B.padById[p.id]);
+      if (!clash || mode === 'merge') { put(p, p.id); map[p.id] = p.id; return; }
+      if (mode === 'keep') { lost.push(p.id); return; }
+      var to = freeList.shift(); if (!to) { lost.push(p.id); return; }
+      put(p, to); map[p.id] = to; moved.push(p.id + '→' + to);
+    });
+    B.patterns.forEach(function (pt) { P.patterns.push(JSON.parse(JSON.stringify({ id: pt.id, bpm: pt.bpm, tsNum: pt.tsNum, tsDen: pt.tsDen, beats: pt.beats, clips: pt.clips }))); });
+    function freePat() { for (var k = 0; k < 160; k++) { var id = SPL.padLabel(M.BANKS[Math.floor(k / 16)], k % 16); if (!P.patterns.some(function (x) { return x.id === id; })) return id; } return null; }
+    var patMoved = [], patLost = 0;
+    A.patterns.forEach(function (pt) {
+      if (!SPL.edit.countNotes(pt)) return;
+      var has = P.patterns.filter(function (x) { return x.id === pt.id; })[0], id = pt.id;
+      if (has && mode === 'merge') P.patterns.splice(P.patterns.indexOf(has), 1);
+      else if (has) { id = freePat(); if (!id) { patLost++; return; } patMoved.push(pt.id + '→' + id); }
+      var np = { id: id, bpm: pt.bpm, tsNum: pt.tsNum, tsDen: pt.tsDen, beats: pt.beats, clips: {} };
+      Object.keys(pt.clips).forEach(function (k) {
+        if (k.length === 1) pt.clips[k].forEach(function (n) {
+          var i = M.padIndexFromNote(n.k), from = i >= 0 ? SPL.padLabel(k, i) : null, to = from && map[from]; if (!to) return;
+          (np.clips[to[0]] = np.clips[to[0]] || []).push(Object.assign({}, n, { k: M.padNote(Number(to.slice(1)) - 1) }));
+        });
+        else if (map[k]) np.clips[map[k]] = pt.clips[k].map(function (n) { return Object.assign({}, n); });
+      });
+      P.patterns.push(np);
+    });
+    P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
+    if (!P.patterns.length) M.newPattern(P, 'A01', null);
+    P.pictures = (mode === 'merge' && A.pictures) ? A.pictures : (B.pictures || A.pictures || null);
+    M.syncTempos(P); M.tracks(P);
+    return { P: P, lost: lost, moved: moved, patMoved: patMoved, patLost: patLost };
   };
   /* Tras enviar el proyecto abierto en la app, la app queda enlazada a ese hueco (editar en la SP y guardar patrones) */
   V.linkSent = function (P, n, built) {
@@ -794,7 +886,11 @@
       }
       w.appendChild(el('p', 'note', 'La SP pasará a ese proyecto. No la apagues ni quites el cable hasta que termine (las muestras van a unos 2 MB por segundo).'));
       var armed = !!empty;
-      overlay(empty ? 'Enviar a la SP' : 'Sustituir un proyecto de la SP', w, [{ label: 'Cancelar' }, { label: empty ? '⬆ Enviar' : 'Sustituir el proyecto ' + n, cls: empty ? 'primary' : 'danger', onClick: async function (close, bt) {
+      if (!empty && src.kind !== 'spbackup') {
+        var an = el('button', 'an-btn', '🔍 Analizar y combinar…'); an.title = 'Ver pads usados, libres y choques banco a banco, y elegir cómo combinarlo con lo que ya hay en la SP';
+        an.onclick = function () { closeC(); analyzeSend(n, slotName, src); }; w.appendChild(an);
+      }
+      var closeC = overlay(empty ? 'Enviar a la SP' : 'Sustituir un proyecto de la SP', w, [{ label: 'Cancelar' }, { label: empty ? '⬆ Enviar' : 'Sustituir el proyecto ' + n, cls: empty ? 'primary' : 'danger', onClick: async function (close, bt) {
         if (!armed) { armed = true; bt.textContent = '¿Seguro? Toca otra vez para borrar el ' + n; return; }
         close();
         busy(0.01, 'Preparando…');
@@ -806,6 +902,55 @@
           SPL.toast(src.label + ' → proyecto ' + n + ' de la SP', 'ok');
           paint();
         } catch (e) { busy(null, ''); msg.textContent = e.message || String(e); SPL.fail(e, 'enviar un proyecto a la SP'); }
+      } }]);
+    }
+    async function sourceModel(src) {
+      if (src.kind === 'app') return src.P;
+      if (src.kind === 'splive') { var P = await M.fromZip(await JSZip.loadAsync(await src.rec.blob.arrayBuffer())); M.fitMachine(P); return P; }
+      if (src.kind === 'live') return await SPL.live.importZip(await src.rec.blob.arrayBuffer(), src.rec.name + '.zip');
+      if (src.kind === 'file') { var buf = await src.file.arrayBuffer(), z = await JSZip.loadAsync(buf); if (z.file('project.json')) { var P1 = await M.fromZip(z); M.fitMachine(P1); return P1; } var s = SPL.sp.makeSource(Object.keys(z.files).filter(function (k) { return !z.files[k].dir; }).map(function (k) { return { path: k, read: function () { return z.files[k].async('uint8array'); } }; })); if (s) return await SPL.sp.decode(s, {}); return await SPL.live.importZip(buf, src.file.name); }
+      throw new Error('No se puede analizar este origen');
+    }
+    async function analyzeSend(n, slotName, src) {
+      busy(0.01, 'Leyendo el proyecto ' + n + ' de la SP…');
+      var slot, A;
+      try { slot = await V.readSlot(n, function (f, t) { busy(f * 0.9, t); }); A = await sourceModel(src); busy(null, ''); }
+      catch (e) { busy(null, ''); msg.textContent = e.message || String(e); SPL.fail(e, 'analizar el proyecto de la SP'); return; }
+      var rows = V.analyzeSlot(A, slot.P), w = el('div'), mode = 'shift';
+      var tb = el('table', 'an-table'), hd = el('tr'); ['Banco', 'En la app', 'En la SP', 'Libres en la SP', 'Choques'].forEach(function (h) { hd.appendChild(el('th', null, h)); }); tb.appendChild(hd);
+      rows.forEach(function (r) { if (!r.app && !r.sp) return; var tr = el('tr', r.clash ? 'clash' : ''); [r.bank, r.app, r.sp, r.free, r.clash || '—'].forEach(function (v) { tr.appendChild(el('td', null, String(v))); }); tb.appendChild(tr); });
+      w.appendChild(el('p', 'note', src.label + ' frente al proyecto ' + n + ' de la SP («' + slotName + '»): ' + A.pads.filter(M.hasSound).length + ' pads en la app, ' + slot.P.pads.filter(M.hasSound).length + ' en la SP, ' + A.patterns.length + ' y ' + slot.P.patterns.length + ' patrones.'));
+      w.appendChild(tb);
+      var unk = slot.raw.filter(function (f) { return !/^(PADCONF\.BIN|PICTURE\/[^\/]+|PTN\/[^\/]+|SMPL\/[^\/]+)$/i.test(f[0]); });
+      if (unk.length) w.appendChild(el('p', 'note', unk.length + ' archivo(s) que la app no conoce en esa carpeta: se vuelven a escribir tal cual (' + unk.slice(0, 4).map(function (f) { return f[0]; }).join(', ') + (unk.length > 4 ? '…' : '') + ').'));
+      var opts = [['shift', 'Desplazar', 'Nada se pisa: los pads de la app que chocan van a pads libres de la SP (con sus notas).'],
+        ['keep', 'Conservar lo de la SP', 'Los pads de la app solo van donde la SP está vacía; los que chocan no se envían.'],
+        ['merge', 'Mezclar (manda la app)', 'Los pads y patrones de la app sustituyen a los de la SP donde chocan; lo demás de la SP se queda.'],
+        ['replace', 'Sustituir todo', 'Como siempre: el proyecto de la SP se borra y se pone el de la app.']];
+      var box = el('div', 'an-opts'), nt = el('p', 'note');
+      opts.forEach(function (o) { var l = el('label', 'chk'), r = el('input'); r.type = 'radio'; r.name = 'an-mode'; r.value = o[0]; r.checked = o[0] === mode; r.onchange = function () { mode = o[0]; up(); }; l.appendChild(r); l.appendChild(document.createTextNode(' ' + o[1] + ' — ' + o[2])); box.appendChild(l); });
+      w.appendChild(box); w.appendChild(nt);
+      function up() {
+        if (mode === 'replace') { nt.textContent = 'Se borra el proyecto ' + n + ' de la SP y se escribe el de la app.'; return; }
+        var m = V.mergeProjects(slot.P, A, mode);
+        nt.textContent = 'Resultado: ' + m.P.pads.filter(M.hasSound).length + ' pads y ' + m.P.patterns.length + ' patrones.' + (m.moved.length ? ' Se desplazan: ' + m.moved.slice(0, 8).join(', ') + (m.moved.length > 8 ? '…' : '') + '.' : '') + (m.lost.length ? ' No se envían (sin sitio o por conservar los de la SP): ' + m.lost.slice(0, 8).join(', ') + (m.lost.length > 8 ? '…' : '') + '.' : '') + (m.patMoved.length ? ' Patrones a otro sitio: ' + m.patMoved.join(', ') + '.' : '') + (m.patLost ? ' ' + m.patLost + ' patrón(es) no caben.' : '');
+      }
+      up();
+      w.appendChild(el('p', 'note', 'Antes de escribir se guarda una copia de seguridad del proyecto ' + n + ' (en «Mis proyectos»). Lo escrito se comprueba volviéndolo a leer.'));
+      overlay('Analizar y combinar con el proyecto ' + n + ' de la SP', w, [{ label: 'Cancelar' }, { label: '⬆ Escribir en la SP', cls: 'primary', onClick: async function (close) {
+        close(); busy(0.01, 'Preparando…');
+        try {
+          var files, built = null, P = null;
+          if (mode === 'replace') { var s = await sourceFiles(src, busy); files = s.files; built = s.built; P = s.P; }
+          else {
+            var mg = V.mergeProjects(slot.P, A, mode); P = mg.P;
+            built = await V.buildProjectFiles(P, slotName || P.name, function (f, t) { busy(f * 0.2, t); }); files = built.files.concat(unk);
+          }
+          var r = await V.sendProjectTo(n, files, function (f, t) { busy(0.2 + f * 0.8, t); }, { backup: slot.raw });
+          SPL.step('Proyecto ' + n + ' de la SP escrito (' + mode + '): ' + files.length + ' archivos; comprobados ' + (V.d.verified || 0));
+          busy(null, 'Proyecto ' + n + ' de la SP escrito (' + (mode === 'replace' ? 'sustituido' : mode === 'merge' ? 'mezclado' : mode === 'keep' ? 'conservando lo de la SP' : 'desplazando los choques') + '). Copia de seguridad hecha.');
+          SPL.toast(src.label + ' combinado con el proyecto ' + n + ' de la SP', 'ok'); paint();
+        } catch (e) { busy(null, ''); msg.textContent = e.message || String(e); SPL.fail(e, 'escribir en la SP'); }
       } }]);
     }
     async function paintFiles() {

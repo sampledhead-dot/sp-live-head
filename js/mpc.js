@@ -439,7 +439,8 @@
       var base = fileSafe(p.name || p.id), nm = base, k = 2; while (names.__all && names.__all[nm.toLowerCase()]) nm = base + ' ' + k++;
       (names.__all = names.__all || {})[nm.toLowerCase()] = 1; names[p.id] = nm;
       files.push([name + '_[ProjectData]/' + nm + '.wav', p.data]);
-      pool.push({ version: 1, name: nm, path: nm + '.wav', loadImpl: 0, metadata: { tempo: F(0), rootNote: 60, tune: F(0), key: 'C Major' } });
+      var mk = p.key ? (p.key.replace(/m$/, '') + (/m$/.test(p.key) ? ' Minor' : ' Major')) : 'C Major';      // tonalidad y BPM detectados (26.12.77)
+      pool.push({ version: 1, name: nm, path: nm + '.wav', loadImpl: 0, metadata: { tempo: F(p.bpm > 0 ? p.bpm : 0), rootNote: 60, tune: F(0), key: mk } });
       inst(p, slotOf[p.id], 0);
       if (tuned[p.id]) Object.keys(tuned[p.id]).forEach(function (kk) { var n = tuned[p.id][kk]; if (n !== slotOf[p.id]) inst(p, n, Number(kk) - 60); });
     });

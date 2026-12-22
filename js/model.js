@@ -604,7 +604,7 @@
   };
 
   // ---------- archivo propio de la app (.splive = zip con project.json + samples/*.wav) ----------
-  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw', 'color', 'stretch'];
+  var PADKEYS = ['id', 'name', 'wav', 'sr', 'ch', 'frames', 'start', 'end', 'loopTop', 'gate', 'loop', 'reverse', 'pingpong', 'attack', 'hold', 'release', 'bus', 'vinyl', 'group', 'level', 'pan', 'pitch', 'fine', 'mute', 'chromatic', 'spRaw', 'color', 'stretch', 'bpm', 'key'];
   M.toJSON = function (P) {
     return {
       app: SPL.app, machine: SPL.MACHINE.id, padOrder: SPL.MACHINE.padOrder || 'top', format: 2, version: SPL.version, saved: new Date().toISOString(), name: P.name, origin: P.origin || '',
@@ -622,6 +622,7 @@
       var nm = p.wav || (p.id + '.wav'); if (used[nm]) nm = p.id + '_' + i + '.wav'; used[nm] = 1; j.pads[i].wav = nm;
       z.file('samples/' + nm, p.data);
     });
+    if (P.pictures && SPL.screens) SPL.screens.NAMES.forEach(function (n) { z.file('pictures/' + n + '.bmp', SPL.screens.encode(P.pictures[n])); });
     z.file('project.json', JSON.stringify(j, null, 1));
     return await z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 }, mimeType: 'application/zip' });
   };
@@ -654,6 +655,10 @@
     if (j.tempo && j.tempo.banks) { P.tempo = { banks: j.tempo.banks.slice(0, 10), project: j.tempo.project || 90, sel: j.tempo.sel === 'project' ? 'project' : 'bank' }; if (j.tempo.pats) P.tempo.pats = j.tempo.pats; }
     if (j.bankLabels) P.bankLabels = j.bankLabels;
     if (j.mpc) P.mpc = j.mpc;
+    if (SPL.screens && zip.file('pictures/startup_1.bmp')) {           // pantallas de la SP (26.12.77)
+      try { var pic = {}; for (var pi = 0; pi < SPL.screens.NAMES.length; pi++) { var pf = zip.file('pictures/' + SPL.screens.NAMES[pi] + '.bmp'); pic[SPL.screens.NAMES[pi]] = pf ? SPL.screens.decode(await pf.async('uint8array')) : new Uint8Array(8192); } P.pictures = pic; }
+      catch (e) { P.warnings.push('Las pantallas guardadas no se pueden leer: ' + e.message); }
+    }
     M.ensureTempo(P);
     P.patterns.sort(function (a, b) { return M.cmpId(a.id, b.id); });
     if (!P.patterns.length) M.newPattern(P, 'A01', null);

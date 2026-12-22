@@ -271,7 +271,8 @@
     });
     var ub = op('↶ Deshacer', 'Deshace recortar, normalizar o cargar', async function () { if (E.undo(pad)) { await SPL.audio.preparePad(P, pad); h.changed(pad, 'data', 'undo'); E.render(box, P, pad, h); } });
     ub.disabled = !E.canUndo(pad);
-    op('⧉ Copiar / mover…', 'Copiar o mover este pad a otro (con o sin su secuencia)', function () { h.copyMove(pad); });
+    op('⧉ Copiar / mover…', 'Copiar o mover este pad a otro (con o sin su secuencia; también arrastrándolo)', function () { h.copyMove(pad); });
+    if (SPL.padTools) { op.box = ops; SPL.padTools.editorOps(op, P, pad, Object.assign({}, h, { rerender: function () { E.render(box, P, pad, h); } }), box); }
     op('🗑 Borrar', 'Vaciar el pad (sus notas se quedan en los patrones)', function () { h.clearPad(pad); }, 'danger');
     box.appendChild(ops);
     if (h.extra) h.extra(box, pad);
