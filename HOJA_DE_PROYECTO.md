@@ -1,6 +1,6 @@
 # SP Live Head — Hoja de proyecto
 
-Familia de apps de **Sampled Head**. **Versión actual:** 26.12.77 (22-12-2026, versión común de todas las apps) ·
+Familia de apps de **Sampled Head**. **Versión actual:** 26.12.86 (23-12-2026, versión común de todas las apps) ·
 **Web:** https://sampledhead-dot.github.io/sp-live-head/ · **Repo:** sampledhead-dot/sp-live-head ·
 **Windows / Mac / Android:** en SH-apps (app suelta «SP Live Head», id `splive`, y dentro de la plataforma SampledHead y de la app única de Android).
 
@@ -168,6 +168,7 @@ un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.86** (23-12-2026) — **Proyecto de Ableton Live compatible con Live 12.3**: la plantilla venía de Live 12.4 y Live 12.3.2 no la abría («Necesitas Ableton Live 12.4.16…»). Rehecha con piezas de 12.3.2 (`tools/plantilla_live.py`). Probado en el Live 12.3.2 del usuario: se abre sin avisos y suena por BUS 1 y BUS 2.
 - **26.12.77** (22-12-2026) — **Ideas de SP Architect y arrastrar pads** (petición del usuario: «implementa las todas, tanto en SP Head como en
   MPC Head las que se puedan» y «poder arrastrar los sonidos entre pads… con la opción de mover o copiar»). Análisis de SP Architect
   en el Proyecto (`SPArchitect_analisis.md`; su licencia prohíbe descompilar: solo su web y su guía).
