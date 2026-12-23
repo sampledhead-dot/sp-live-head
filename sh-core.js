@@ -453,7 +453,7 @@
     },
     summary(r) { return 'Copia añadida: ' + r.nuevos + ' elementos nuevos' + (r.copias ? ', ' + r.copias + ' guardados como «(copia)» porque ya tenías uno distinto con el mismo nombre' : '') + (r.iguales ? ', ' + r.iguales + ' que ya tenías' : '') + (r.ajustes ? ' y ' + r.ajustes + ' listas o ajustes que faltaban' : '') + '. No se ha borrado nada.'; },
     fileName(me) { const a = appById(me); return (a ? a.name : me).replace(/[^A-Za-z0-9]+/g, '-') + '-datos-' + new Date().toISOString().slice(0, 10) + '.shdatos'; },
-    download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
+    download(blob, name) { if (blob && blob.type === 'application/zip' && !/\.zip$/i.test(name)) blob = new Blob([blob], { type: 'application/octet-stream' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
     /* Interfaz común: hoja con «Guardar copia» y «Recuperar copia» */
     sheet(me) {
       const { sh, close } = ui.sheet('Copia de tus datos', 'Kits, presets, proyectos y ajustes de esta app. Sirve para pasarlos a SampledHead para Windows y Mac (Inicio → «Traer mis datos») o a otro navegador.');
