@@ -665,7 +665,7 @@
         'Fecha: ' + new Date().toString(), 'Dónde: ' + (where || 'informe manual'), 'Mensaje: ' + (err ? (err.message || err) : '(informe manual)'), 'Stack: ' + (err && err.stack || '-'), '',
         'Navegador/UA: ' + n.userAgent, 'Plataforma: ' + (n.platform || '') + ' · ' + (D ? 'escritorio' : SUITE ? 'Android (app única)' : AND ? 'Android' : 'web'),
         'Núcleos: ' + (n.hardwareConcurrency || '?') + ' · RAM: ' + (n.deviceMemory ? n.deviceMemory + ' GB' : '?') + ' · Pantalla: ' + (sc.width || '?') + 'x' + (sc.height || '?') + ' @' + (G.devicePixelRatio || 1) + 'x',
-        'URL: ' + location.href + ' · contexto seguro: ' + (G.isSecureContext ? 'sí' : 'no') + ' · COOP/COEP (aislado): ' + (G.crossOriginIsolated ? 'sí' : 'no') + ' · WebGPU: ' + ('gpu' in n ? 'sí' : 'no'),
+        'URL: ' + location.href + ' · contexto seguro: ' + (G.isSecureContext ? 'sí' : 'no') + ' · COOP/COEP (aislado): ' + (G.crossOriginIsolated ? 'sí' : 'no') + ' · WebGPU: ' + ('gpu' in n ? 'sí' : 'no'), ...(G.SHAudio ? [G.SHAudio.line()] : []),
         'Memoria JS: ' + (mem ? Math.round(mem.usedJSHeapSize / 1048576) + '/' + Math.round(mem.jsHeapSizeLimit / 1048576) + ' MB' : '?'),
         'Opciones: ' + o, '', '--- Cronología ---'].concat(steps, ['', '--- Consola (últimas ' + lines.length + ' líneas) ---'], lines).join('\n');
     }
@@ -1196,9 +1196,11 @@
   /* Sube un archivo nuevo (fid vacío) o una versión nueva de uno que ya está, y comprueba la huella */
   async function upload(blob, meta, fid, onP) {
     const q = '?uploadType=' + (blob.size > 4194304 ? 'resumable' : 'multipart') + '&fields=' + encodeURIComponent(F), url = '/upload/drive/v3/files' + (fid ? '/' + fid : '') + q, method = fid ? 'PATCH' : 'POST', type = blob.type || 'application/octet-stream'; let f;
-    if (blob.size <= 4194304) { const b = 'shnube' + Math.random().toString(36).slice(2); f = await (await call(url, { method, headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: ' + type + '\r\n\r\n', blob, '\r\n--' + b + '--']) })).json(); }
+    const whole = async u => { const b = 'shnube' + Math.random().toString(36).slice(2); f = await (await call(u, { method, headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: ' + type + '\r\n\r\n', blob, '\r\n--' + b + '--']) })).json(); };
+    if (blob.size <= 4194304) await whole(url);
     else {
-      const loc = (await call(url, { method, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify(meta) })).headers.get('Location'); if (!loc) throw fail('http', 'Google Drive: sin dirección de subida');
+      const loc = (await call(url, { method, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify(meta) })).headers.get('Location'); 
+      if (!loc) await whole(url.replace('uploadType=resumable', 'uploadType=multipart'));   // sin dirección para subir por trozos (algún filtro de red la quita): de una vez
       let at = 0, bad = 0;
       while (!f) {
         const end = Math.min(blob.size, at + CHUNK); let r = null, asked = false;

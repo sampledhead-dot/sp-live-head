@@ -3,7 +3,7 @@
   'use strict';
   var MACHINE = window.SPL_MACHINE || { id: 'sp', name: 'SP-404MK2', app: 'SP Live Head', key: 'splive', db: 'splivehead', ext: 'splive', me: 'splive', padOrder: 'top', muteMax: 10, tempo: 'bank', feat: {} };
   var SPL = window.SPL = {
-    version: '26.12.94',
+    version: '26.12.95',
     app: MACHINE.app,
     MACHINE: MACHINE,
     opts: {},          // opciones elegidas (se vuelcan en el informe)
@@ -75,6 +75,7 @@
     L.push('URL/protocolo: ' + location.protocol + '//' + (location.host || '') + (location.pathname || ''));
     L.push('Contexto seguro: ' + window.isSecureContext + ' · COOP/COEP (crossOriginIsolated): ' + coi);
     L.push('WebGPU: ' + (n.gpu ? 'sí' : 'no'));
+    if (window.SHAudio) L.push(SHAudio.line());
     L.push('Web Audio: ' + (window.AudioContext || window.webkitAudioContext ? 'sí' : 'no') + ' · CompressionStream: ' + (typeof CompressionStream !== 'undefined'));
     L.push('Memoria JS: ' + (mem ? (Math.round(mem.usedJSHeapSize / 1048576) + ' MB usados de ' + Math.round(mem.jsHeapSizeLimit / 1048576) + ' MB') : 'n/d'));
     L.push('');

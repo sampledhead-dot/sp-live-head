@@ -19,7 +19,7 @@
   AU.ensure = function () {
     if (!ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC({ latencyHint: 'interactive' });
+      ctx = window.SHAudio ? SHAudio.create({ live: true, latencyHint: 'interactive' }) : new AC({ latencyHint: 'interactive' });
       master = makeMaster(ctx);
     }
     if (ctx.state === 'suspended') ctx.resume();
