@@ -1568,5 +1568,46 @@
   };
   /* lo que se le dice a la persona al acabar */
   MV.say = R => (R.warn.length ? R.warn.join('. ') + '. ' : '') + (R.fixed.length ? 'Arreglado para el Move: ' + R.fixed.join(', ') + '.' : '');
+  /* ---- «Probar en el Move» (26.12.98): MoveLab, el Move en el ordenador, toca el set con su motor de verdad y devuelve el audio ----
+   * o = { data: Uint8Array | Blob, name, cols: [nombre de cada columna], app: async (col, segundos, pista | -1) → { ch: [Float32Array…], sr } para comparar, tracks: [nombres] } */
+  const LAB = 'http://localhost:9090', DOC = G.document, PHONE = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
+  MV.lab = {
+    url: LAB,
+    async alive() { const c = new AbortController(), t = setTimeout(() => c.abort(), 20000); try { const r = await fetch(LAB + '/api/probar', { signal: c.signal }); return r.ok && (await r.json()).movelab === 1; } catch (e) { return false; } finally { clearTimeout(t); } },
+    async render(data, col, sec, solo) { const r = await fetch(LAB + '/api/probar?col=' + col + '&sec=' + sec + (solo >= 0 ? '&solo=' + solo : ''), { method: 'POST', body: data }); if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch (e) { } throw new Error(m || 'MoveLab ha contestado ' + r.status); } return r.arrayBuffer(); }
+  };
+  // nivel total y de graves, medios y agudos, en dB
+  MV.lab.measure = async function (x) {
+    const n = x.ch[0].length, rms = b => { let s = 0; for (let c = 0; c < b.length; c++) for (let i = 0; i < n; i++) s += b[c][i] * b[c][i]; return 10 * Math.log10(s / n / b.length + 1e-12); };
+    const f = async L => { const oc = new OfflineAudioContext(x.ch.length, n, x.sr), b = oc.createBuffer(x.ch.length, n, x.sr); x.ch.forEach((c, i) => b.copyToChannel(c, i)); const s = oc.createBufferSource(); s.buffer = b; let o = s; for (const [t, hz] of L) { const q = oc.createBiquadFilter(); q.type = t; q.frequency.value = hz; q.Q.value = -3.01; o.connect(q); o = q; } o.connect(oc.destination); s.start(); const r = await oc.startRendering(); return rms(x.ch.map((_, i) => r.getChannelData(i))); };
+    return [rms(x.ch), await f([['lowpass', 200]]), await f([['highpass', 200], ['lowpass', 2500]]), await f([['highpass', 2500]])];
+  };
+  MV.probar = function (o) {
+    if (!DOC) return; const old = DOC.getElementById('sh-probar'); if (old) old.remove(); const el = (t, x, st) => { const e = DOC.createElement(t); if (x != null) e.textContent = x; if (st) e.style.cssText = st; return e; }, BT = 'min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:#2a2e36;color:#eef0f4;font:600 14px system-ui,sans-serif;cursor:pointer';
+    const bg = el('div', null, 'position:fixed;inset:0;z-index:99999;background:#000a;display:flex;align-items:flex-end;justify-content:center;padding:12px;box-sizing:border-box'), box = el('div', null, 'width:100%;max-width:460px;max-height:90vh;overflow:auto;background:#15171c;color:#eef0f4;border-radius:16px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;font:14px/1.4 system-ui,sans-serif'); bg.id = 'sh-probar'; bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-label', 'Probar en el Move');
+    const msg = el('div', '', 'color:#aab0bb'), sel = el('select', null, BT + ';width:100%'), go = el('button', '▶ Oír cómo suena en el Move', BT + ';background:#eef0f4;color:#111'), cmp = el('button', 'Comparar con la app, pista a pista', BT), au = el('audio', null, 'width:100%'), tb = el('div', null, 'overflow-x:auto'), mm = el('button', 'Abrir Move Manager (tu Move por wifi)', BT), x = el('button', 'Cerrar', BT); au.controls = true; au.hidden = true; sel.setAttribute('aria-label', 'Columna');
+    let ctx = null, stop = false; const close = () => { stop = true; au.pause(); bg.remove(); if (ctx) ctx.close(); }; x.onclick = close; bg.onclick = e => { if (e.target === bg) close(); };
+    (o.cols && o.cols.length ? o.cols : ['La primera']).forEach((n, i) => { if (n != null) { const q = el('option', (i + 1) + ' · ' + n); q.value = i; sel.append(q); } }); if (o.col != null) sel.value = o.col;
+    const SEC = 12, f1 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ','), on = b => { go.disabled = cmp.disabled = b; go.style.opacity = cmp.style.opacity = b ? .5 : 1; };
+    const gone = 'MoveLab no contesta en este ordenador. Ábrelo con «2 Abrir MoveLab» y vuelve a probar. Si el navegador pregunta si esta página puede usar la red local, di que sí.';
+    const data = async () => o.data instanceof Blob ? o.data : new Blob([o.data]);
+    const dec = async b => { ctx = ctx || new (G.AudioContext || G.webkitAudioContext)(); const a = await ctx.decodeAudioData(b.slice(0)); return { sr: a.sampleRate, ch: Array.from({ length: a.numberOfChannels }, (_, i) => a.getChannelData(i)) }; };
+    go.onclick = async () => { on(true); tb.replaceChildren(); msg.textContent = 'Preguntando a MoveLab…'; try { if (!await MV.lab.alive()) { msg.textContent = gone; return; } msg.textContent = 'El Move está tocando el set: tarda unos segundos…'; const w = await MV.lab.render(await data(), +sel.value, SEC, -1); if (stop) return; au.src = URL.createObjectURL(new Blob([w], { type: 'audio/wav' })); au.hidden = false; msg.textContent = 'Así suena con el motor del Move. Lo ha aceptado sin fallos.'; au.play().catch(() => { }); } catch (e) { msg.textContent = e.message; } finally { on(false); } };
+    cmp.onclick = async () => {
+      on(true); tb.replaceChildren(); msg.textContent = 'Preguntando a MoveLab…'; try {
+        if (!await MV.lab.alive()) { msg.textContent = gone; return; } const T = DOC.createElement('table'); T.style.cssText = 'width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px'; const row = (L, h) => { const r = DOC.createElement('tr'); L.forEach((v, i) => { const c = el(h ? 'th' : 'td', v, 'padding:6px 4px;border-bottom:1px solid #2a2e36;text-align:' + (i ? 'right' : 'left')); r.append(c); }); T.append(r); }; row(['Move − app, en dB', 'Total', 'Graves', 'Medios', 'Agudos'], 1); tb.append(T); const D = await data(), L = [['Mezcla', -1], ...(o.tracks || []).map((n, i) => [n, i]).filter(q => q[0])]; let bad = [];
+        for (const [n, t] of L) { if (stop) return; msg.textContent = 'Comparando: ' + n + '…'; const a = await dec(await MV.lab.render(D, +sel.value, SEC, t)), b = await o.app(+sel.value, SEC, t); if (!b) continue; const N = Math.min(a.ch[0].length / a.sr, b.ch[0].length / b.sr), cut = q => ({ sr: q.sr, ch: q.ch.map(c => c.subarray(0, Math.floor(N * q.sr))) }), A = await MV.lab.measure(cut(a)), B = await MV.lab.measure(cut(b)); if (A[0] < -70 && B[0] < -70) { row([n, 'en silencio', '', '', '']); continue; } row([n, ...A.map((v, i) => f1(v - B[i]))]); if (Math.abs(A[0] - B[0]) > 3) bad.push(n); }
+        msg.textContent = bad.length ? 'Más de 3 dB de diferencia en: ' + bad.join(', ') + '.' : 'Todo a menos de 3 dB de la app.';
+      } catch (e) { msg.textContent = e.message; } finally { on(false); }
+    };
+    mm.onclick = () => { G.open('http://move.local', '_blank', 'noopener'); msg.textContent = 'Con el Move encendido y en la misma wifi, arrastra ahí «' + (o.name || 'el set') + '».'; };
+    box.append(el('b', 'Probar en el Move', 'font-size:17px')); if (PHONE) { msg.textContent = 'Desde el móvil, sube el set a tu Move con Move Manager. Oírlo aquí con su motor necesita MoveLab, en el ordenador.'; box.append(msg, mm, x); } else { if (!o.cols || o.cols.filter(q => q != null).length < 2) sel.hidden = true; if (!o.app) cmp.hidden = true; msg.textContent = 'MoveLab toca el set con el motor de verdad, sin pasarlo a la máquina.'; box.append(sel, go, cmp, au, msg, tb, mm, x); }
+    bg.append(box); DOC.body.append(bg); go.focus(); return close;
+  };
+  // aviso pequeño al acabar de exportar, para las apps que no tienen ventana final
+  MV.offer = function (o) {
+    if (!DOC) return; const old = DOC.getElementById('sh-ofrece'); if (old) old.remove(); const w = DOC.createElement('div'); w.id = 'sh-ofrece'; w.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:99998;margin:auto;max-width:420px;display:flex;gap:8px;align-items:center;background:#15171c;color:#eef0f4;border:1px solid #3a3f4a;border-radius:14px;padding:8px;box-shadow:0 8px 30px #0008;font:14px system-ui,sans-serif';
+    const b = DOC.createElement('button'), x = DOC.createElement('button'), st = 'min-height:44px;border:0;border-radius:10px;font:600 14px system-ui,sans-serif;cursor:pointer;'; b.textContent = 'Probar en el Move'; b.style.cssText = st + 'flex:1;background:#eef0f4;color:#111'; x.textContent = '✕'; x.setAttribute('aria-label', 'Cerrar'); x.style.cssText = st + 'width:44px;background:#2a2e36;color:#eef0f4'; b.onclick = () => { w.remove(); MV.probar(o); }; x.onclick = () => w.remove(); w.append(b, x); DOC.body.append(w); setTimeout(() => w.remove(), 20000);
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = MV;
 })(typeof window !== 'undefined' ? window : globalThis);

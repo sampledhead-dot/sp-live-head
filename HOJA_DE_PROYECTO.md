@@ -158,6 +158,7 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.98** (24-12-2026) — Botón «Probar en el Move» al acabar de exportar el set, con un patrón a elegir (`SH.move.offer`; necesita MoveLab en el ordenador). También en MPC-Head.
 - **26.12.97** (24-12-2026) — **Exportar a Ableton Move** (petición del usuario, 12-12-2026 y 24-12-2026). ☰ Menú › Exportar › «Exportar a Ableton Move…». `js/move.js` (común a las dos apps) y `SH.move` (`sh-core.js`).
   · Un set `.ablbundle` con hasta 4 pistas y 8 patrones (un clip por patrón, escenas con su nombre). Se eligen en la ventana; propone los 8 primeros con notas y las 4 pistas que más suenan.
   · **«Juntar los pads que suenan»**: reúne en pistas de 16 los pads que usan esos patrones, sean del banco que sean. Sin marcar, cada banco es una pista y conserva el sitio de sus pads.

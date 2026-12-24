@@ -96,6 +96,6 @@
     }
     if (!tracks.length) throw new Error('No hay ningún pad con sonido en lo que has elegido');
     var nm = M.cleanName(P.name), R = SH.move.build({ name: nm, folder: M.cleanName(SPL.app), tempo: tempo, scenes: pats.map(function (p) { return p.id; }), tracks: tracks }), u8 = SH.move.zip(R.files);
-    return { blob: new Blob([u8], { type: 'application/octet-stream' }), name: nm + '.ablbundle', tracks: tracks.length, clips: tracks.reduce(function (a, t) { return a + Object.keys(t.clips).length; }, 0), notes: notes, fixed: R.fixed, warn: warn.concat(R.warn), tempo: tempo, bytes: u8.length };
+    return { blob: new Blob([u8], { type: 'application/octet-stream' }), name: nm + '.ablbundle', cols: pats.map(function (p) { return p.id; }), tracks: tracks.length, clips: tracks.reduce(function (a, t) { return a + Object.keys(t.clips).length; }, 0), notes: notes, fixed: R.fixed, warn: warn.concat(R.warn), tempo: tempo, bytes: u8.length };
   };
 })();

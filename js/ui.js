@@ -348,7 +348,7 @@
       SPL.toast('Exportado a Ableton Live 12 (.zip)', 'ok');
     } catch (err) { SPL.fail(err, 'exportar a Ableton'); status('No se pudo exportar.'); }
   }
-  // ---------- Ableton Move (26.12.97): un set con hasta 4 pistas y 8 patrones ----------
+  // ---------- Ableton Move (26.12.98): un set con hasta 4 pistas y 8 patrones ----------
   function exportMove() {
     var P = S.P; if (!P) return; if (!SPL.move || !SPL.move.can()) { SPL.toast('Falta sh-core.js: recarga la app con conexión', 'warn'); return; }
     var sug = SPL.move.suggest(P), all = SPL.move.tracks(P), w = el('div'), tr = [], pt = [];
@@ -378,7 +378,7 @@
       try {
         SPL.audio.player.stop(true); SPL.step('Exportar a Ableton Move');
         var r = await SPL.move.build(P, { pats: sel(pt), tracks: sel(tr).map(function (T) { return T.key; }), pack: pack.checked, dark: dark.checked }, function (i, n, id) { bar.style.width = Math.round(i / n * 100) + '%'; status('Preparando muestras para el Move… ' + i + '/' + n + ' (' + id + ')'); });
-        SPL.downloadBlob(r.blob, r.name); close();
+        SPL.downloadBlob(r.blob, r.name); close(); if (SH.move.offer) SH.move.offer({ data: r.blob, name: r.name, cols: r.cols });
         status('Exportado a Ableton Move: ' + r.tracks + ' pista(s), ' + r.clips + ' clip(s), ' + r.notes + ' nota(s), ' + Math.round(r.bytes / 104857.6) / 10 + ' MB. Súbelo con Move Manager.' + (r.warn.length ? ' Ojo: ' + r.warn.join('. ') + '.' : ''));
         SPL.toast('Exportado a Ableton Move' + (r.warn.length ? ' (con ' + r.warn.length + ' aviso' + (r.warn.length > 1 ? 's' : '') + ', abajo)' : ''), 'ok');
       } catch (err) { SPL.fail(err, 'exportar a Ableton Move'); bt.disabled = false; prog.hidden = true; status('No se pudo exportar al Move.'); }
