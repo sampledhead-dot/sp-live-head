@@ -348,6 +348,44 @@
       SPL.toast('Exportado a Ableton Live 12 (.zip)', 'ok');
     } catch (err) { SPL.fail(err, 'exportar a Ableton'); status('No se pudo exportar.'); }
   }
+  // ---------- Ableton Move (26.12.97): un set con hasta 4 pistas y 8 patrones ----------
+  function exportMove() {
+    var P = S.P; if (!P) return; if (!SPL.move || !SPL.move.can()) { SPL.toast('Falta sh-core.js: recarga la app con conexión', 'warn'); return; }
+    var sug = SPL.move.suggest(P), all = SPL.move.tracks(P), w = el('div'), tr = [], pt = [];
+    if (!all.length) { SPL.toast('No hay ningún pad con sonido', 'warn'); return; }
+    function list(title, items, on, label, max, arr) {
+      var h = el('p', 'note', title), cl = el('div', 'checklist'); w.appendChild(h); w.appendChild(cl);
+      items.forEach(function (x) {
+        var lab = el('label'), cb = el('input'); cb.type = 'checkbox'; cb.checked = on(x); lab.classList.toggle('on', cb.checked); lab.appendChild(cb); lab.appendChild(el('span', null, label(x))); cl.appendChild(lab); arr.push({ cb: cb, x: x });
+        cb.onchange = function () { if (cb.checked && arr.filter(function (c) { return c.cb.checked; }).length > max) { cb.checked = false; SPL.toast('El Move admite ' + max + ' como máximo: quita uno antes', 'warn'); } lab.classList.toggle('on', cb.checked); upd(); };
+      });
+      return cl;
+    }
+    list('Patrones (cada uno, un clip por pista; máximo 8):', P.patterns, function (p) { return sug.pats.indexOf(p) >= 0; }, function (p) { return p.id + ' · ' + SPL.fmtBpm(p.bpm) + ' BPM'; }, 8, pt);
+    var tl = list('Pistas (máximo 4):', all, function (T) { return sug.tracks.indexOf(T.key) >= 0; }, function (T) { return T.name + ' · ' + (T.kind === 'chrom' ? 'cromático' : T.pads.length + ' pads') + ' · ' + T.used + ' notas'; }, 4, tr);
+    function chk(id, on, txt, hint) { var lab = el('label', 'chk'), cb = el('input'); cb.type = 'checkbox'; cb.id = id; cb.checked = on; lab.appendChild(cb); lab.appendChild(el('span', null, ' ' + txt)); w.appendChild(lab); w.appendChild(el('p', 'hint', hint)); cb.onchange = function () { upd(); }; return cb; }
+    var pack = chk('move-pack', sug.pack, 'Juntar los pads que suenan', 'Reúne en pistas de 16 los pads que usan esos patrones, sean del banco que sean, para que quepa todo. Sin marcar, cada banco es una pista y conserva el sitio de sus pads.');
+    var dark = chk('move-dark', false, 'Golpes flojos más oscuros', 'Como en una batería de verdad: cuanto más flojo el golpe, menos agudos.');
+    var sum = el('p', 'note'); sum.id = 'move-sum'; w.appendChild(sum); var prog = el('div', 'progress'), bar = el('div'); prog.appendChild(bar); prog.hidden = true; w.appendChild(prog);
+    function sel(a) { return a.filter(function (c) { return c.cb.checked; }).map(function (c) { return c.x; }); }
+    function upd() {
+      var pats = sel(pt), n = pack.checked ? SPL.move.packed(P, pats) : sel(tr), b = {}, go = $('move-go'); tl.classList.toggle('off', pack.checked); pats.forEach(function (p) { b[SPL.fmtBpm(p.bpm)] = 1; }); b = Object.keys(b);
+      sum.textContent = Math.min(4, n.length) + ' pista(s) y ' + pats.length + ' patrón(es).' + (pack.checked && n.length > 4 ? ' No cabe todo: harían falta ' + n.length + ' pistas.' : '') + (b.length > 1 ? ' El Move lleva un solo tempo: irá al más usado de ' + b.join(', ') + '.' : '');
+      if (go) go.disabled = !pats.length || !n.length;
+    }
+    modal('Exportar a Ableton Move', w, [{ label: 'Cancelar' }, { label: 'Exportar', cls: 'primary', id: 'move-go', keep: true, onClick: async function (close, bt) {
+      bt.disabled = true; prog.hidden = false;
+      try {
+        SPL.audio.player.stop(true); SPL.step('Exportar a Ableton Move');
+        var r = await SPL.move.build(P, { pats: sel(pt), tracks: sel(tr).map(function (T) { return T.key; }), pack: pack.checked, dark: dark.checked }, function (i, n, id) { bar.style.width = Math.round(i / n * 100) + '%'; status('Preparando muestras para el Move… ' + i + '/' + n + ' (' + id + ')'); });
+        SPL.downloadBlob(r.blob, r.name); close();
+        status('Exportado a Ableton Move: ' + r.tracks + ' pista(s), ' + r.clips + ' clip(s), ' + r.notes + ' nota(s), ' + Math.round(r.bytes / 104857.6) / 10 + ' MB. Súbelo con Move Manager.' + (r.warn.length ? ' Ojo: ' + r.warn.join('. ') + '.' : ''));
+        SPL.toast('Exportado a Ableton Move' + (r.warn.length ? ' (con ' + r.warn.length + ' aviso' + (r.warn.length > 1 ? 's' : '') + ', abajo)' : ''), 'ok');
+      } catch (err) { SPL.fail(err, 'exportar a Ableton Move'); bt.disabled = false; prog.hidden = true; status('No se pudo exportar al Move.'); }
+      return false;
+    } }]);
+    upd();
+  }
   function exportAudioDialog() {
     var P = S.P; if (!P) return;
     var wrap = el('div'), checks = [];
@@ -1338,6 +1376,7 @@
     } catch (e) { SPL.fail(e, 'exportar como proyecto de la ' + kind); }
   }
   U.exportAs = exportAs;
+  U.exportMove = exportMove;
   U.refreshTitle = refreshTitle;
   function setupMenu() {
     var H = SHC();
@@ -1359,6 +1398,7 @@
         it('Guardar patrones en la ' + MCH.name, '⬆', saveToSpDialog, 'Proyecto abierto desde la SP por USB', function () { return !!(FEAT.usb && S.P && S.P.fromDevice && SPL.dev.connected()); }),
         it('Canales para Ableton y nombres…', '🎚', channelsDialog, 'Agrupa pads en pistas (Baterías, Bajo, Samples…)', has),
         it('Exportar a Ableton Live 12', '🎛', exportLive, 'Zip con el .als y las muestras', has),
+        it('Exportar a Ableton Move…', '▦', exportMove, 'Un set (.ablbundle) con 4 pistas y 8 patrones', has),
         it('Exportar como proyecto de la SP-404MK2 (.zip)', '🔁', function () { exportAs('sp'); }, MCH.id === 'sp' ? 'Para la tarjeta o para enviarlo a la SP' : 'Convertir para la SP-404MK2 (se abre en SP Live Head)', has),
         it('Exportar como proyecto de la MPC Sample (.zip)', '🔁', function () { exportAs('mpc'); }, MCH.id === 'mpc' ? 'Para la tarjeta de la MPC (MPC-Sample/Projects)' : 'Convertir para la MPC Sample (se abre en MPC-Head y en la MPC)', has),
         it('Enviar el proyecto a la MPC Sample…', '⬆', function () { SPL.dev.sendDialog(U); }, 'Con Melodee por USB-C o la tarjeta en SD Card Access', function () { return has() && !!(SPL.dev && SPL.dev.sendDialog); }),

@@ -155,19 +155,17 @@ JS plano (scripts clásicos, espacio de nombres `window.SPL`; `window.SH` es de 
 - No se ha abierto en Ableton Live real un archivo de esta versión (pasa el validador; la v1 sí se abrió).
 
 ## Pendiente para la próxima versión (decidido por el usuario, 12-12-2026)
-- **Exportar a Ableton Move** (petición del usuario, 12-12-2026; en SP Live Head y en MPC-Head, código común en sp-live-head):
-set `.ablbundle` (zip: `Samples/` → `Song.abl` → `BundleInfo.json`) reutilizando lo aprendido y **ya validado en un Move real** con
-CrazyHead (`exportMove`, plantilla `MOVE_TPL` 1.8.6; ver `CrazyHead_Move_set.md` y `CrazyHead_1.8_tono_stems.md`) y SampledHead App
-(`moveBundle`). Reglas sabidas: máx. 4 pistas; Drum Rack de 16 celdas (`drumCell`, notas desde 36 = `receivingNote`); clip en
-`clipSlots[escena]` con `isPlaying: true` (sin él no arranca), tiempos en negras; **nunca dos notas del mismo tono que se toquen**
-(hueco ≥ 0,0005; Move rechaza el set); `offVelocity` 0; colores de los sets reales; `Voice_Transpose` (semitonos), `Voice_Detune`
-en semitonos ±0,5 (fino/100); pan ±50 (sin confirmar); volumen en dB; sin parámetro de reverse (hornear el WAV al revés); sin tono por
-nota (celda extra con otro `Voice_Transpose`); WAV mono/estéreo 16 bit 48 kHz. Por decidir al hacerlo: qué 4 bancos/canales van a las
-4 pistas (elegir en una ventana), patrones/secuencias → escenas, pads cromáticos (celdas afinadas), GATE/ONE SHOT/LOOP en `drumCell`,
-un solo tempo por set (avisar si los patrones tienen otro).
 - Lector **AIFF** propio (Chrome no decodifica AIFF; también para MPC-Head).
 
 ## Historial de versiones
+- **26.12.97** (24-12-2026) — **Exportar a Ableton Move** (petición del usuario, 12-12-2026 y 24-12-2026). ☰ Menú › Exportar › «Exportar a Ableton Move…». `js/move.js` (común a las dos apps) y `SH.move` (`sh-core.js`).
+  · Un set `.ablbundle` con hasta 4 pistas y 8 patrones (un clip por patrón, escenas con su nombre). Se eligen en la ventana; propone los 8 primeros con notas y las 4 pistas que más suenan.
+  · **«Juntar los pads que suenan»**: reúne en pistas de 16 los pads que usan esos patrones, sean del banco que sean. Sin marcar, cada banco es una pista y conserva el sitio de sus pads.
+  · Las muestras van listas, hechas con el motor de la app: inicio/fin, reverse, ping-pong, bucle (el tiempo de su nota más larga), HOLD, ATTACK/RELEASE y STRETCH. Nivel, panorama, tono, GATE y grupo de silencio van en la celda y se cambian en el Move.
+  · Pad cromático → pista de sampler tocable (nota 60 = tono del pad). Opción «Golpes flojos más oscuros» (la fuerza mueve el filtro).
+  · Un solo tempo por set: el más usado, con aviso. Los grupos de silencio no cruzan de una pista a otra. No van: los buses de efectos ni las pistas de BassHead.
+  · Los pads en mono suenan en el Move 3 dB más altos que en la app, igual que al exportar a Live.
+  · Prueba: `tests/move.py` (las dos apps). Comprobado con el sistema oficial 2.1.6 del Move en marcha (validador de Move Manager y el audio que saca su motor); no en la máquina física. Comparado con la app: menos de 2 dB de diferencia en cada negra.
 - **26.12.86** (23-12-2026) — **Proyecto de Ableton Live compatible con Live 12.3**: la plantilla venía de Live 12.4 y Live 12.3.2 no la abría («Necesitas Ableton Live 12.4.16…»). Rehecha con piezas de 12.3.2 (`tools/plantilla_live.py`). Probado en el Live 12.3.2 del usuario: se abre sin avisos y suena por BUS 1 y BUS 2.
 - **26.12.77** (22-12-2026) — **Ideas de SP Architect y arrastrar pads** (petición del usuario: «implementa las todas, tanto en SP Head como en
   MPC Head las que se puedan» y «poder arrastrar los sonidos entre pads… con la opción de mover o copiar»). Análisis de SP Architect

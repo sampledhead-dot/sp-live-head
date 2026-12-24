@@ -142,6 +142,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 6px 
 .checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 8px 0; max-height: 34vh; overflow: auto; padding: 2px; }
 .checklist label { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
 .checklist label.on { border-color: var(--accent); }
+.checklist.off { opacity: .4; pointer-events: none; }
 .projlist { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; max-height: 40vh; overflow: auto; }
 .projitem { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .projitem .meta { flex: 1; min-width: 0; } .projitem .meta b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
