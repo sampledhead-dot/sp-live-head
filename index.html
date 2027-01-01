@@ -135,7 +135,7 @@
 
 <!-- sh-audio -->
 <script>
-/* sh-audio.js — abrir el audio sin cortes en el móvil, igual en todas las apps de Sampled Head (v1.2.0, 01-01-2027).
+/* sh-audio.js — abrir el audio sin cortes en el móvil, igual en todas las apps de Sampled Head (v1.3.0, 01-01-2027).
  * Se edita SOLO en SH-apps/sh-core; `node sh-core/sync.js` lo mete en el index.html de cada app, entre las marcas «sh-audio».
  * La web calcula el sonido de 128 en 128 muestras y el móvil no siempre llega a tiempo. Aquí se piden bloques más grandes (Chrome 152 o
  * posterior; los demás lo ignoran), se cuentan los cortes de verdad y, si los hay, la próxima vez se abre con más margen. En el ordenador no cambia nada.
@@ -149,7 +149,8 @@
  *   onNeed → si se corta (4 cortes en 15 s), además de guardarlo se avisa a la app para que abra el audio otra vez, ya con más margen,
  *            sin esperar a la próxima vez. Puede pasar más de una vez por sesión (un escalón cada vez).
  *   Memoria del escalón que falló: «relax» no vuelve a bajar a un escalón que se cortó hace menos de 3 días (antes una sesión
- *            buena bajaba, la siguiente se cortaba, y así una sí y otra no). */
+ *            buena bajaba, la siguiente se cortaba, y así una sí y otra no).
+ * 1.3.0: setLevel(n) para que la app vuelva a un escalón (Pop!Pads: si subir no quita los cortes, vuelve al anterior). */
 (function (G) {
   'use strict';
   if (G.SHAudio) return;
@@ -179,7 +180,7 @@
   }
   // una línea para el informe
   const line = () => { if (!ctx) return 'Audio: sin abrir'; const p = ctx.playbackStats; return 'Audio: ' + ctx.sampleRate + ' Hz, ' + ctx.state + ', bloques de ' + (ctx.renderQuantumSize || 128) + ', latencia ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms' + (MOBILE ? ', margen ' + (lv + 1) + ' de ' + LV.length : '') + ' · cortes: ' + (p && p.underrunEvents != null ? n + ' (' + Math.round(msB + ms) + ' ms)' : 'este navegador no los cuenta') + (up ? ' · la próxima vez, más margen' : down ? ' · la próxima vez, menos margen' : ''); };
-  G.SHAudio = { version: '1.2.0', create, watch, line, MOBILE, block: c => (c && c.renderQuantumSize) || 128,
+  G.SHAudio = { version: '1.3.0', setLevel: l => { const m = load(); m.lv = Math.max(0, Math.min(LV.length - 1, l | 0)); keep(m); }, create, watch, line, MOBILE, block: c => (c && c.renderQuantumSize) || 128,
     // lo que Chrome alarga cada vuelta de un eco con realimentación (un bloque): hay que restárselo al retardo para que las repeticiones caigan a tempo
     lag: c => ((c && c.renderQuantumSize) || 128) / c.sampleRate, reset: () => keep({ lv: base }), get cuts() { return n; }, get level() { return lv; } };
 })(window);
