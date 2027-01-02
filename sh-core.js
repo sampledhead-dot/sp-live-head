@@ -665,7 +665,7 @@
         'Fecha: ' + new Date().toString(), 'Dónde: ' + (where || 'informe manual'), 'Mensaje: ' + (err ? (err.message || err) : '(informe manual)'), 'Stack: ' + (err && err.stack || '-'), '',
         'Navegador/UA: ' + n.userAgent, 'Plataforma: ' + (n.platform || '') + ' · ' + (D ? 'escritorio' : SUITE ? 'Android (app única)' : AND ? 'Android' : 'web'),
         'Núcleos: ' + (n.hardwareConcurrency || '?') + ' · RAM: ' + (n.deviceMemory ? n.deviceMemory + ' GB' : '?') + ' · Pantalla: ' + (sc.width || '?') + 'x' + (sc.height || '?') + ' @' + (G.devicePixelRatio || 1) + 'x',
-        'URL: ' + location.href + ' · contexto seguro: ' + (G.isSecureContext ? 'sí' : 'no') + ' · COOP/COEP (aislado): ' + (G.crossOriginIsolated ? 'sí' : 'no') + ' · WebGPU: ' + ('gpu' in n ? 'sí' : 'no'), ...(G.SHAudio ? [G.SHAudio.line()] : []),
+        'URL: ' + location.href + ' · contexto seguro: ' + (G.isSecureContext ? 'sí' : 'no') + ' · COOP/COEP (aislado): ' + (G.crossOriginIsolated ? 'sí' : 'no') + ' · WebGPU: ' + ('gpu' in n ? 'sí' : 'no'), ...(G.SHAudio ? [G.SHAudio.line()] : []), ...(G.SHNat && G.SHNat.native ? [G.SHNat.line()] : []),
         'Memoria JS: ' + (mem ? Math.round(mem.usedJSHeapSize / 1048576) + '/' + Math.round(mem.jsHeapSizeLimit / 1048576) + ' MB' : '?'),
         'Opciones: ' + o, '', '--- Cronología ---'].concat(steps, ['', '--- Consola (últimas ' + lines.length + ' líneas) ---'], lines).join('\n');
     }
